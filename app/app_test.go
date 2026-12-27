@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -50,9 +51,9 @@ func TestSmartVerdicts(t *testing.T) {
 	}
 }
 
-func TestWorkUnitIsDeterministic(t *testing.T) {
-	if workUnit() != workUnit() {
-		t.Fatal("results differ")
+func TestWorkUnitGivesKnownAnswer(t *testing.T) {
+	if got := workUnit(); got != workAnswer {
+		t.Fatalf("got %#x", got)
 	}
 }
 
@@ -65,18 +66,43 @@ func TestParentDisk(t *testing.T) {
 }
 
 func TestHeatVerdict(t *testing.T) {
+	intel := Limits{TempC: 100, BaseMHz: 2400, SustainW: 15}
 	for _, c := range []struct {
-		temp, limit, mhz, base float64
-		want                   string
+		m    Load
+		l    Limits
+		want string
 	}{
-		{80, 100, 3000, 2400, ""},
-		{96, 100, 2700, 2400, "ok"}, // a thin laptop working as designed
-		{99, 100, 1400, 2400, "watch"},
-		{70, 100, 1400, 2400, ""}, // held back by its power limit, not by heat
-		{95, 95, 4000, 0, "watch"},
+		{Load{MaxTemp: 80, MHz: 3000}, intel, "ok"},
+		{Load{MaxTemp: 96, MHz: 2700}, intel, "ok"}, // a thin laptop working as designed
+		{Load{MaxTemp: 99, MHz: 1400, Watt: 9}, intel, "watch"},
+		{Load{MaxTemp: 70, MHz: 1900, Watt: 14.8}, intel, "ok"},   // held back by its power limit, not by heat
+		{Load{MaxTemp: 45, MHz: 800, Watt: 4}, intel, "watch"},    // cool and slow: charger or firmware
+		{Load{MaxTemp: 45, MHz: 800, Battery: true}, intel, "ok"}, // cannot be judged on battery
+		{Load{MaxTemp: 88, MHz: 3600}, Limits{BaseMHz: 2900}, "ok"},
+		{Load{MaxTemp: 88, MHz: 1600}, Limits{BaseMHz: 2900}, "watch"},
+		{Load{MHz: 3000}, Limits{}, "ok"},
 	} {
-		if v := heatVerdict(c.temp, c.limit, c.mhz, c.base); v.Level != c.want {
-			t.Errorf("%+v: got %q", c, v.Level)
+		v := heatVerdict(c.m, c.l)
+		if v.Level != c.want || len(v.Reasons) != 1 {
+			t.Errorf("%+v %+v: got %+v", c.m, c.l, v)
+		}
+		for _, r := range v.Reasons {
+			if strings.Contains(r.En+r.Fa, "%!") {
+				t.Errorf("bad message: %+v", r)
+			}
+		}
+	}
+}
+
+func TestSampleNeverRepeats(t *testing.T) {
+	for _, slots := range []int64{1, 2, 3, 7, 12, 320, 625} {
+		seen := map[int64]bool{}
+		for round := range slots {
+			at := sampleSlot(round, 5%slots, slots)
+			if at < 0 || at >= slots || seen[at] {
+				t.Fatalf("slots %d: round %d gave %d", slots, round, at)
+			}
+			seen[at] = true
 		}
 	}
 }

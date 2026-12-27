@@ -1,28 +1,51 @@
-# Bootopsy
+<p align="center"><img src="docs/hero.svg" width="100%" alt="Bootopsy. Know what is wrong before you hand it over. A bootable USB app that opens up any PC or laptop, tests every part and saves a report you can sign."></p>
 
-A bootable USB app that shows and tests the hardware of a PC or laptop. It starts without the installed Windows, says which parts are healthy, and saves a report for each machine.
+<p align="center">
+<a href="#make-the-stick"><b>Make the stick</b></a> &nbsp;&nbsp;
+<a href="docs/sample-report.pdf"><b>See a sample report</b></a> &nbsp;&nbsp;
+<a href="#what-the-results-mean"><b>How far to trust it</b></a> &nbsp;&nbsp;
+<a href="README.fa.md"><b>فارسی</b></a>
+</p>
 
-By Koolak. For IT teams that prepare, repair or hand over computers.
+Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows and never writes to the internal drives. By Koolak, for IT teams that prepare, repair or hand over computers.
 
-![Overview of a laptop with every part drawn and coloured by health](docs/overview.png)
+![The machine drawn in layers, every part coloured by its result](docs/overview.png)
 
-| Battery | Storage |
+## It knows the machine it is testing
+
+A fixed "95 °C is too hot" is wrong for many laptops. Bootopsy reads the limits that this processor and this drive report about themselves, and judges against those. When a machine does not report a limit, the app says "Not reported" and does not guess.
+
+| Seen under full load | What it concludes |
 | --- | --- |
-| ![Battery page](docs/battery.png) | ![Storage page](docs/storage.png) |
+| Close to its own temperature limit, rated speed held | Normal for a thin laptop |
+| At its limit and slower than its rated speed | Cooling problem: check the fan and thermal paste |
+| Slow, but cool and at the maker's power limit | Working as designed |
+| Slow, cool and below its power limit | Check the charger and BIOS power settings |
 
-The interface is in English and [Persian](docs/overview-fa.png). The screenshots show a made-up laptop.
+![Processor page with the temperature curve and the processor's own limits](docs/processor.png)
 
 ## What it checks
 
-| Part | What you get |
+| Part | How |
 | --- | --- |
-| Battery | capacity compared with new, charge cycles, a timed run on battery |
-| Processor | known-answer calculations on every core, then full load with temperature and speed |
-| Memory | modules and slots, pattern tests with the address of the first error; Memtest86+ is in the start menu |
-| Storage | SMART health, wear and hours, read speed, surface scan, the drive's own self-test |
-| Display, keyboard, touchpad, speakers, microphone, camera, network, ports | guided hands-on tests where you record the result |
+| **Processor** | Every core repeats a calculation whose answer was worked out in advance, cold and again hot. In between: full load, with temperature, speed and power |
+| **Memory** | Patterns written to all free memory and read back, with the address of the first error. Memtest86+ is in the start menu |
+| **Storage** | SMART health, wear, hours, link speed, read speed, a sample or a full read of the surface, the drive's own self-test |
+| **Battery** | Capacity compared with new, charge cycles, a timed run on battery |
+| **By hand** | Display, keyboard, touchpad, speakers, microphone, camera, network and ports, one guided step at a time |
 
-Internal drives are only read, never written to.
+<table>
+<tr><td width="50%"><img src="docs/keyboard.png" alt="Keyboard test"></td><td width="50%"><img src="docs/storage.png" alt="Storage page"></td></tr>
+<tr><td><img src="docs/memory.png" alt="Memory page"></td><td><img src="docs/battery.png" alt="Battery page"></td></tr>
+</table>
+
+The interface is in English and [Persian](docs/overview-fa.png). The pictures show a made-up laptop.
+
+## A report worth filing
+
+One file per machine that opens in any browser and prints on A4: the verdict, how each part was checked, the measurements, the full specifications with serial numbers, and lines to sign. There is a JSON copy for scripts, and `devices.csv` lists every machine in one table for Excel.
+
+[![Three pages of a sample report](docs/report.png)](docs/sample-report.pdf)
 
 ## Make the stick
 
@@ -39,12 +62,14 @@ Reports go to the `HardwareReports` folder on the same stick or on another one. 
 
 ## What the results mean
 
-- A pass means that no fault was found in this run. It does not rule out one that appears rarely.
-- The memory test cannot reach the memory the app itself uses. For all of it, run Memtest86+ from the start menu, with Secure Boot off.
-- The quick storage test reads a sample. The full test reads the whole drive.
+- **A pass means that no fault was found within what was tested.** It does not rule out one that appears rarely.
+- Quick tests say "Passed quick test", never "Healthy", and the report gives the share that was covered, such as 91% of memory or 6% of a drive.
+- The app cannot test the memory it is using. For all of it, run Memtest86+ from the start menu, with Secure Boot off.
+- Hardware errors that the processor logged and corrected by itself during a test are reported too.
+- Many AMD processors do not report their temperature limit. The app then shows the temperature and judges only the speed.
 - Some laptops do not report charge cycles, and some newer Intel cameras only work with their Windows driver.
 
-The app has run on a real Lenovo IdeaPad 3 15ITL6, and in an emulator with Secure Boot, UEFI and legacy BIOS. Other models may behave differently. If something is wrong on yours, open an issue with the model and a photo of the screen.
+Version 1.0 has run on a real Lenovo IdeaPad 3 15ITL6. Later versions have been tested in an emulator with UEFI and Secure Boot. If something is wrong on your machine, [open an issue](../../issues/new/choose) with the model and a photo of the screen.
 
 ## Build it
 
@@ -52,7 +77,7 @@ On Ubuntu 24.04 with Go 1.24 or newer, Node.js 20 or newer, and about 15 GB free
 
 ```sh
 sudo apt install debootstrap squashfs-tools xorriso mtools dosfstools grub-common grub-pc-bin grub-efi-amd64-bin rsync binutils unzip curl
-sudo ./build.sh        # writes work/bootopsy-1.1.iso
+sudo ./build.sh        # writes work/bootopsy-1.2.iso
 ```
 
 To work on the app without the hardware, run it against a made-up laptop and open <http://127.0.0.1:8080>:
@@ -70,9 +95,10 @@ python3 app/dev/fixture.py /tmp/laptop
 | `app/` | Go service: hardware readings, tests, reports |
 | `app/ui/` | interface, in Preact |
 | `image/` | live system, boot menu and ISO |
+| `docs/make/` | draws the pictures on this page |
 | `brand.env` | the app's name and version |
 
-The limits for "needs a look" and "faulty" are in `app/hw.go` for batteries, `app/disk.go` for drives and `app/cputest.go` for heat.
+The rules for "needs a look" and "faulty" are in `app/cpuprofile.go` for processors, `app/disk.go` for drives and `app/hw.go` for batteries. See [CHANGELOG.md](CHANGELOG.md) for what is new.
 
 ## License
 

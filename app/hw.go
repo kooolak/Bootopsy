@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ type System struct {
 	UEFI       bool   `json:"uefi"`
 	SecureBoot string `json:"secureBoot"` // on, off, unknown
 	TPM        string `json:"tpm"`
+	SKU        string `json:"sku"`
 	WinKeyTail string `json:"winKeyTail"` // last 5 characters of the firmware licence key
 }
 
@@ -32,9 +34,14 @@ type CPU struct {
 	Cores   int    `json:"cores"`
 	Threads int    `json:"threads"`
 	MaxMHz  int    `json:"maxMHz"`
-	BaseMHz int    `json:"baseMHz"`
 	CacheKB int    `json:"cacheKB"`
 	Virt    bool   `json:"virt"`
+
+	CodeName  string   `json:"codeName"`
+	Signature string   `json:"signature"` // family, model and stepping
+	Microcode string   `json:"microcode"`
+	Features  []string `json:"features"`
+	Limits    Limits   `json:"limits"`
 }
 
 type DIMM struct {
@@ -42,6 +49,8 @@ type DIMM struct {
 	SizeMB int    `json:"sizeMB"`
 	Type   string `json:"type"`
 	Speed  string `json:"speed"`
+	Rated  string `json:"rated"` // what the module can do; Speed is what it runs at
+	Form   string `json:"form"`
 	Maker  string `json:"maker"`
 	Part   string `json:"part"`
 	Serial string `json:"serial"`
@@ -83,6 +92,7 @@ type Display struct {
 	Inches    float64 `json:"inches"`
 	Internal  bool    `json:"internal"`
 	Year      int     `json:"year"`
+	Hz        int     `json:"hz"`
 }
 
 type NIC struct {
@@ -112,6 +122,7 @@ type Inventory struct {
 	Bluetooth bool      `json:"bluetooth"`
 	Cameras   []string  `json:"cameras"`
 	Audio     []string  `json:"audio"`
+	Codecs    []string  `json:"codecs"`
 	Touch     bool      `json:"touch"`
 	Touchpad  bool      `json:"touchpad"`
 }
@@ -147,8 +158,12 @@ func dmi(f string) string {
 func readSystem() System {
 	s := System{Vendor: dmi("sys_vendor"), Product: dmi("product_name"), Serial: dmi("product_serial"),
 		Board: strings.TrimSpace(dmi("board_vendor") + " " + dmi("board_name")), BIOS: dmi("bios_version"), BIOSDate: dmi("bios_date")}
+	s.SKU = dmi("product_sku")
 	// Lenovo keeps the marketing name in product_version ("ThinkPad T14 Gen 2").
 	if v := dmi("product_version"); strings.EqualFold(s.Vendor, "lenovo") && v != "" {
+		if s.SKU == "" || strings.Contains(s.SKU, "_MT_") {
+			s.SKU = s.Product // the machine type, such as 82H8
+		}
 		s.Product = v
 	}
 	if s.Serial == "" {
@@ -184,7 +199,7 @@ func readSystem() System {
 func readCPU() CPU {
 	var c CPU
 	cores, socks := map[string]bool{}, map[string]bool{}
-	phys := "0"
+	phys, vendor, sig := "0", "", map[string]int{}
 	for _, line := range strings.Split(readStr("/proc/cpuinfo"), "\n") {
 		k, v, _ := strings.Cut(line, ":")
 		v = strings.TrimSpace(v)
@@ -193,6 +208,12 @@ func readCPU() CPU {
 			c.Threads++
 		case "model name":
 			c.Model = strings.Join(strings.Fields(strings.NewReplacer("(R)", "", "(TM)", "", " CPU", "").Replace(v)), " ")
+		case "vendor_id":
+			vendor = v
+		case "cpu family", "model", "stepping":
+			sig[strings.TrimSpace(k)], _ = strconv.Atoi(v)
+		case "microcode":
+			c.Microcode = v
 		case "physical id":
 			phys = v
 			socks[v] = true
@@ -201,6 +222,9 @@ func readCPU() CPU {
 		case "flags":
 			f := " " + v + " "
 			c.Virt = strings.Contains(f, " vmx ") || strings.Contains(f, " svm ")
+			if c.Features == nil {
+				c.Features = readFlags(v)
+			}
 		}
 	}
 	c.Cores, c.Sockets = max(len(cores), 1), max(len(socks), 1)
@@ -209,12 +233,13 @@ func readCPU() CPU {
 			c.MaxMHz = max(c.MaxMHz, int(v/1000))
 		}
 	}
-	if v, ok := readInt("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency"); ok {
-		c.BaseMHz = int(v / 1000)
-	} else if m := regexp.MustCompile(`@ ([0-9.]+)GHz`).FindStringSubmatch(c.Model); m != nil {
-		g, _ := strconv.ParseFloat(m[1], 64)
-		c.BaseMHz = int(g * 1000)
+	if vendor != "" {
+		c.Signature = fmt.Sprintf("family %d, model %d, stepping %d", sig["cpu family"], sig["model"], sig["stepping"])
 	}
+	if vendor == "GenuineIntel" && sig["cpu family"] == 6 {
+		c.CodeName = intelNames[sig["model"]]
+	}
+	c.Limits = readLimits(c.Model)
 	for _, d := range glob("/sys/devices/system/cpu/cpu0/cache/index*") {
 		if readStr(d+"/level") == "3" {
 			c.CacheKB, _ = strconv.Atoi(strings.TrimSuffix(readStr(d+"/size"), "K"))
@@ -263,7 +288,7 @@ func readMemory() Memory {
 		if !strings.Contains(blk, "Memory Device\n") {
 			continue
 		}
-		d := DIMM{Slot: kv["Locator"], Type: clean(kv["Type"]), Speed: clean(kv["Configured Memory Speed"]), Maker: clean(kv["Manufacturer"]), Part: clean(kv["Part Number"]), Serial: clean(kv["Serial Number"])}
+		d := DIMM{Slot: kv["Locator"], Type: clean(kv["Type"]), Speed: clean(kv["Configured Memory Speed"]), Rated: clean(kv["Speed"]), Form: clean(kv["Form Factor"]), Maker: clean(kv["Manufacturer"]), Part: clean(kv["Part Number"]), Serial: clean(kv["Serial Number"])}
 		if d.Speed == "" {
 			d.Speed = clean(kv["Speed"])
 		}
@@ -325,9 +350,6 @@ func readBatteries() []Battery {
 		} else {
 			b.Verdict.add("unknown", "This machine does not report the battery's original capacity.", "این دستگاه ظرفیت اولیه باتری را گزارش نمی‌کند.")
 		}
-		if b.Cycles != nil && *b.Cycles > 500 {
-			b.Verdict.add("watch", "The battery has done %d cycles; most are built for 300 to 1000.", "باتری %d سایکل کار کرده است؛ بیشتر باتری‌ها برای 300 تا 1000 سایکل ساخته می‌شوند.", *b.Cycles)
-		}
 		b.DesignWh, b.FullWh, b.NowWh, b.PowerW = round1(b.DesignWh), round1(b.FullWh), round1(b.NowWh), round1(b.PowerW)
 		out = append(out, b)
 	}
@@ -388,6 +410,14 @@ func readDisplays() []Display {
 				}
 			}
 			x.Inches = round1(math.Hypot(float64(e[21]), float64(e[22])) / 2.54)
+			// The first timing block is the panel's native mode.
+			if clk := int(e[54]) | int(e[55])<<8; clk > 0 {
+				ht := int(e[56]) + int(e[58]>>4)<<8 + int(e[57]) + int(e[58]&15)<<8
+				vt := int(e[59]) + int(e[61]>>4)<<8 + int(e[60]) + int(e[61]&15)<<8
+				if ht*vt > 0 {
+					x.Hz = int(math.Round(float64(clk) * 10000 / float64(ht*vt)))
+				}
+			}
 			if e[17] > 0 {
 				x.Year = 1990 + int(e[17])
 			}
@@ -490,7 +520,7 @@ func readInventory() Inventory {
 	in := readStr("/proc/bus/input/devices")
 	low := strings.ToLower(in)
 	inv := Inventory{System: readSystem(), CPU: readCPU(), Memory: readMemory(), Disks: readDisks(), Batteries: readBatteries(),
-		GPUs: readGPUs(), Displays: readDisplays(), NICs: readNICs(), Cameras: readCameras(), Audio: readAudio(),
+		GPUs: readGPUs(), Displays: readDisplays(), NICs: readNICs(), Cameras: readCameras(), Audio: readAudio(), Codecs: readCodecs(),
 		Bluetooth: len(glob("/sys/class/bluetooth/hci*")) > 0,
 		Touch:     strings.Contains(low, "touchscreen") || strings.Contains(low, "touch screen"),
 		Touchpad:  strings.Contains(low, "touchpad") || strings.Contains(low, "trackpad")}
@@ -582,19 +612,6 @@ func readTemps() (cpu float64, all []Temp, fans []int64) {
 	return
 }
 
-// cpuTempLimit is the temperature at which the processor protects itself.
-// Intel reports it; AMD does not, and its desktop and laptop parts use 95 to 105.
-func cpuTempLimit() float64 {
-	for _, h := range glob("/sys/class/hwmon/hwmon*") {
-		if readStr(h+"/name") == "coretemp" {
-			if v, ok := readInt(h + "/temp1_crit"); ok && v >= 60000 && v <= 125000 {
-				return float64(v) / 1000
-			}
-		}
-	}
-	return 95
-}
-
 func readThrottle() (n int64) {
 	for _, f := range glob("/sys/devices/system/cpu/cpu*/thermal_throttle/package_throttle_count") {
 		v, _ := readInt(f)
@@ -629,8 +646,7 @@ func readMHz() float64 {
 
 func pollLive() {
 	idle0, tot0 := cpuTimes()
-	const rapl = "/sys/class/powercap/intel-rapl:0/energy_uj"
-	e0, haveE := readInt(rapl)
+	e0, haveE := readInt(rapl + "/energy_uj")
 	t0 := time.Now()
 	for tick := 0; ; tick++ {
 		time.Sleep(time.Second)
@@ -641,7 +657,7 @@ func pollLive() {
 		}
 		idle0, tot0 = idle, tot
 		if haveE {
-			e, _ := readInt(rapl)
+			e, _ := readInt(rapl + "/energy_uj")
 			now := time.Now()
 			if e >= e0 { // the counter wraps
 				l.CPUWatt = round1(float64(e-e0) / 1e6 / now.Sub(t0).Seconds())

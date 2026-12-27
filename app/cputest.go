@@ -24,8 +24,12 @@ func pin(cpu int) {
 	syscall.RawSyscall(syscall.SYS_SCHED_SETAFFINITY, 0, uintptr(len(mask)*8), uintptr(unsafe.Pointer(&mask[0])))
 }
 
+// workAnswer is the correct result of workUnit, worked out in advance on other
+// machines. The processor under test is never asked to mark its own work.
+const workAnswer = 0x9bd1a102d8e914c
+
 // workUnit is a fixed computation mixing integer, hash and floating-point
-// work. Every healthy core returns the same value, so any difference is a fault.
+// work. Every healthy core returns workAnswer, so any other value is a fault.
 func workUnit() uint64 {
 	var buf [4096]byte
 	x := uint64(0x9E3779B97F4A7C15)
@@ -61,19 +65,21 @@ func workUnit() uint64 {
 }
 
 func testCPU(ctx context.Context, j *Job) {
-	verify, heat := 20*time.Second, 70*time.Second
+	verify, heat, hot := 14*time.Second, 70*time.Second, 6*time.Second
 	if j.Mode == "full" {
-		verify, heat = 2*time.Minute, 10*time.Minute
+		verify, heat, hot = 100*time.Second, 10*time.Minute, 20*time.Second
 	}
-	total := (verify + heat).Seconds()
+	total := (verify + heat + hot).Seconds()
 	start := time.Now()
 	base := getLive()
-	hbase := base.Throttle
+	hbase, faults := base.Throttle, hardwareErrors()
+	limits := getInventory(false).CPU.Limits
 
 	sampleCtx, stopSampling := context.WithCancel(ctx)
 	defer stopSampling()
 	var maxTemp, watt float64
-	var heatMHz []float64
+	var heatMHz, heatWatt []float64
+	battery := false
 	var heating atomic.Bool
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -84,7 +90,8 @@ func testCPU(ctx context.Context, j *Job) {
 			t := time.Since(start).Seconds()
 			maxTemp, watt = max(maxTemp, l.CPUTemp), max(watt, l.CPUWatt)
 			if heating.Load() {
-				heatMHz = append(heatMHz, l.CPUMHz)
+				heatMHz, heatWatt = append(heatMHz, l.CPUMHz), append(heatWatt, l.CPUWatt)
+				battery = battery || (len(l.Batteries) > 0 && !l.AC)
 			}
 			j.set(func() {
 				j.Samples = append(j.Samples, Sample{t, l.CPUTemp, l.CPUMHz, l.CPUWatt})
@@ -93,37 +100,34 @@ func testCPU(ctx context.Context, j *Job) {
 		}
 	}()
 
-	// Phase 1: each logical core repeats a computation with a known answer.
-	j.phase(0, "Checking each core's calculations", "بررسی درستی محاسبات هر هسته")
+	// Each logical core repeats a computation with a known answer, first cold and
+	// again straight after the heat, when a marginal core is most likely to fail.
 	n := runtime.NumCPU()
-	want := workUnit()
 	bad := make([]atomic.Int64, n)
 	var ops atomic.Int64
-	vctx, cancel := context.WithTimeout(ctx, verify)
-	var w sync.WaitGroup
-	for c := 0; c < n; c++ {
-		w.Add(1)
-		go func() {
-			defer w.Done()
-			pin(c) // the thread is discarded with the goroutine
-			for vctx.Err() == nil {
-				if workUnit() != want {
-					bad[c].Add(1)
+	checkCores := func(d time.Duration) {
+		vctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		var w sync.WaitGroup
+		for c := 0; c < n; c++ {
+			w.Add(1)
+			go func() {
+				defer w.Done()
+				pin(c) // the thread is discarded with the goroutine
+				for vctx.Err() == nil {
+					if workUnit() != workAnswer {
+						bad[c].Add(1)
+					}
+					ops.Add(1)
 				}
-				ops.Add(1)
-			}
-		}()
-	}
-	w.Wait()
-	cancel()
-	faulty := []string{}
-	for c := range bad {
-		if bad[c].Load() > 0 {
-			faulty = append(faulty, fmt.Sprint(c))
+			}()
 		}
+		w.Wait()
 	}
+	j.phase(0, "Checking each core's calculations", "بررسی درستی محاسبات هر هسته")
+	checkCores(verify)
 
-	// Phase 2: heaviest vector load, to see cooling and sustained speed.
+	// The heaviest vector load, to see cooling and sustained speed.
 	stressFailed := false
 	if ctx.Err() == nil {
 		j.set(func() {
@@ -155,54 +159,52 @@ func testCPU(ctx context.Context, j *Job) {
 			}
 		}
 	}
+	heating.Store(false)
+	if ctx.Err() == nil {
+		j.set(func() {
+			j.Phase = Text{"Checking the calculations again while hot", "بررسی دوباره محاسبات در حالت داغ"}
+		})
+		checkCores(hot)
+	}
+	faulty := []string{}
+	for c := range bad {
+		if bad[c].Load() > 0 {
+			faulty = append(faulty, fmt.Sprint(c))
+		}
+	}
 	stopSampling()
 	wg.Wait()
-	if len(heatMHz) > 6 {
-		heatMHz = heatMHz[len(heatMHz)/2:] // settled half
-	}
-	sum := 0.0
-	for _, v := range heatMHz {
-		sum += v
+	settled := func(v []float64) float64 { // average of the second half
+		if len(v) > 6 {
+			v = v[len(v)/2:]
+		}
+		sum := 0.0
+		for _, x := range v {
+			sum += x / float64(len(v))
+		}
+		return sum
 	}
 	throttled := getLive().Throttle - hbase
-	limit, baseMHz, sustained := cpuTempLimit(), float64(readCPU().BaseMHz), 0.0
-	if len(heatMHz) > 0 {
-		sustained = math.Round(sum / float64(len(heatMHz)))
-	}
+	logged := hardwareErrors() - faults
+	load := Load{MaxTemp: maxTemp, MHz: math.Round(settled(heatMHz)), Watt: round1(settled(heatWatt)), Battery: battery}
 	j.set(func() {
 		j.Metrics["cores"], j.Metrics["maxTemp"], j.Metrics["maxWatt"] = n, maxTemp, watt
 		j.Metrics["throttle"], j.Metrics["checks"] = throttled, ops.Load()
-		j.Metrics["tempLimit"] = limit
-		if sustained > 0 {
-			j.Metrics["sustainedMHz"] = sustained
+		j.Metrics["idleTemp"], j.Metrics["tempLimit"], j.Metrics["watt"] = base.CPUTemp, limits.TempC, load.Watt
+		j.Metrics["hardwareErrors"], j.Metrics["battery"] = logged, battery
+		if load.MHz > 0 {
+			j.Metrics["sustainedMHz"] = load.MHz
 		}
 		if len(faulty) > 0 {
 			j.Verdict.add("bad", "Core %s calculates wrongly. The processor or motherboard is faulty.", "هسته %s جواب محاسبات را اشتباه می‌دهد. پردازنده یا برد مشکل دارد.", strings.Join(faulty, ", "))
 		} else if stressFailed {
 			j.Verdict.add("bad", "The processor gave a wrong result under full load.", "پردازنده زیر فشار کامل، نتیجه اشتباه داد.")
 		} else {
-			j.Verdict.add("ok", "All %d threads calculated correctly under load.", "همه %d رشته پردازشی زیر فشار، درست محاسبه کردند.", n)
+			j.Verdict.add("ok", "All %d threads gave the known correct answers, cold and hot.", "همه %d رشته پردازشی، سرد و داغ، جواب درست و از پیش معلوم را دادند.", n)
 		}
-		j.Verdict.merge(heatVerdict(maxTemp, limit, sustained, baseMHz))
+		if logged > 0 {
+			j.Verdict.add("watch", "The processor logged hardware errors of its own during the test: %d. Run the full test and Memtest86+.", "پردازنده هنگام تست %d خطای سخت‌افزاری ثبت کرد. تست کامل و Memtest86+ را اجرا کنید.", logged)
+		}
+		j.Verdict.merge(heatVerdict(load, limits))
 	})
-}
-
-// heatVerdict judges cooling. Modern processors are built to run close to their
-// limit at full load, so a high temperature alone is not a fault. It is one when
-// the processor also cannot hold its rated base speed.
-func heatVerdict(maxTemp, limit, sustained, baseMHz float64) Verdict {
-	var v Verdict
-	switch {
-	case maxTemp < limit-5:
-	case baseMHz > 0 && sustained > 0 && sustained < baseMHz*0.9:
-		v.add("watch", "Reached %.0f °C and slowed to %.1f GHz, below its rated %.1f GHz. Check the fan and thermal paste.",
-			"دما به %.0f درجه رسید و سرعت تا %.1f گیگاهرتز افت کرد، کمتر از سرعت پایه %.1f گیگاهرتز. فن و خمیر حرارتی را چک کنید.", maxTemp, sustained/1000, baseMHz/1000)
-	case baseMHz == 0:
-		v.add("watch", "Reached %.0f °C under load, close to its limit. Listen to the fan and check that air flows freely.",
-			"دما زیر فشار به %.0f درجه رسید که نزدیک حد مجاز است. صدای فن و مسیر هوا را چک کنید.", maxTemp)
-	default:
-		v.add("ok", "Peaked at %.0f °C under load (limit %.0f °C) and still held its rated speed.",
-			"دما زیر فشار به %.0f درجه رسید (حد مجاز %.0f) و سرعت پایه حفظ شد.", maxTemp, limit)
-	}
-	return v
 }

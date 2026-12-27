@@ -1,6 +1,8 @@
 import { toChildArray, Fragment } from 'preact';
 import { manual, mark, guided, nextHand, T } from './lib.jsx';
 
+// Three plates of the exploded machine, the middle one lit: the app's mark.
+export const Logo = () => <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 15.5l13 6-13 6-13-6z" fill="#1F5590" /><path d="M16 9.8l13 6-13 6-13-6z" fill="#FFD63D" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" /><path d="M16 4l13 6-13 6-13-6z" fill="#8FB4DA" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" /></svg>;
 export function Icon({ s }) {
   const d = { ok: 'M5 10.5l3.2 3.2L15 7', bad: 'M6.5 6.5l7 7m0-7l-7 7', watch: 'M10 5.2v5.6m0 3.4v.1' }[s];
   return <svg class={'icon ' + s} viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" />{s === 'running' && <path class="spin" d="M10 1.5a8.5 8.5 0 0 1 8.5 8.5" />}{d && <path d={d} />}</svg>;

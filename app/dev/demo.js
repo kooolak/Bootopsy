@@ -1,0 +1,15 @@
+// Serves made-up test results over the demo fixture, for screenshots of finished tests.
+module.exports = async page => {
+  const D = 96, samples = [...Array(90)].map((_, t) => { const u = t < 14 ? t / 14 : t < 84 ? 1 : (90 - t) / 6; return { t: t + 1, temp: 47 + 24 * u + (t > 14 ? Math.min((t - 14) * .9, 15) * (t < 84 ? 1 : .8) : 0) + Math.sin(t * 1.7), mhz: t < 14 ? 3500 : t < 42 ? 3900 - (t - 14) * 32 : t < 84 ? 3010 + Math.sin(t) * 40 : 3300, watt: t < 14 ? 30 : t < 42 ? 48 - (t - 14) * .7 : 28 }; });
+  const job = (kind, target, metrics, en, fa, extra) => ({ kind, target, mode: 'quick', state: 'done', progress: 1, phase: { en: '', fa: '' }, seconds: D, verdict: { level: 'ok', reasons: [{ en, fa }] }, metrics, samples: [], cells: [], ...extra });
+  const jobs = {
+    'cpu:': job('cpu', '', { cores: 8, maxTemp: 87, idleTemp: 47, tempLimit: 100, maxWatt: 48, watt: 27.9, sustainedMHz: 3010, checks: 412880, hardwareErrors: 0, battery: false, throttle: 0 }, 'All 8 threads gave the known correct answers, cold and hot. Peaked at 87 °C, 13 degrees below its own limit.', 'همه 8 رشته پردازشی، سرد و داغ، جواب درست و از پیش معلوم را دادند. دما تا 87 درجه رفت، 13 درجه پایین‌تر از حد مجاز خود پردازنده.', { samples }),
+    'ram:': job('ram', '', { testedMB: 14912, coverage: 91, passes: 1, patterns: 4, errors: 0, gbps: 14.6, hardwareErrors: 0 }, 'No errors in 14.6 GB, 91% of the installed memory.', 'در 14.6 گیگابایت، یعنی 91% از رم نصب‌شده، خطایی پیدا نشد.', { seconds: 14, cells: Array(233).fill(2) }),
+    'disk:nvme0n1': job('disk', 'nvme0n1', { readMBs: 3120, readMinMBs: 2890, iops: 11800, p99ms: .2, slow: 0, errors: 0, scannedGB: 31.4, scannedPct: 6.1 }, 'A sample of 31.4 GB (6.1% of the drive) was read without errors.', 'نمونه‌ای به اندازه 31.4 گیگابایت (6.1% از دیسک) بدون خطا خوانده شد.', { seconds: 26, cells: Array(400).fill(1) }),
+  };
+  await page.route('**/api/inventory*', async r => { const j = await (await r.fetch()).json(); j.disks = j.disks.filter(d => d.kind === 'nvme'); await r.fulfill({ json: j }); });
+  await page.route('**/api/live', async r => { const j = await (await r.fetch()).json(); j.jobs = jobs; j.live.ac = true; j.live.clock = '2026-12-27T10:42:00'; await r.fulfill({ json: j }); });
+  const T = (en, fa) => ({ en, fa }), ok = (en, fa) => ({ result: 'ok', text: T(en, fa) });
+  const manual = { display: ok('No dead pixels or stains.', 'پیکسل سوخته یا لکه ندارد.'), keyboard: ok('All 77 keys work.', 'هر 77 کلید کار می‌کند.'), pointer: ok('The pointer reaches the whole pad.', 'همه سطح تاچ‌پد کار می‌کند.'), sound: ok('Left and right are clear.', 'چپ و راست صدای واضح دارند.'), mic: ok('The recording was clear.', 'صدای ضبط‌شده واضح بود.'), camera: ok('The picture is clear.', 'تصویر واضح است.'), network: ok('Wi-Fi found 9 networks.', 'وای‌فای 9 شبکه پیدا کرد.'), ports: ok('3 of 3 ports work.', 'هر 3 پورت کار می‌کند.') };
+  await page.addInitScript(m => { sessionStorage.manual = JSON.stringify(m); sessionStorage.form = JSON.stringify({ tag: 'IT-0142', tech: 'A. Tester', note: '' }); }, manual);
+};

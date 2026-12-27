@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -40,7 +41,7 @@ func testDisk(ctx context.Context, j *Job) {
 	full := j.Mode == "full"
 
 	// Sequential speed at the start, middle and end of the disk.
-	per := 4 * time.Second
+	per := 3 * time.Second
 	var speeds []float64
 	var ioErrs int64
 	for i, at := range []int64{0, size / 2, size - size/20} {
@@ -89,16 +90,23 @@ func testDisk(ctx context.Context, j *Job) {
 		phase = Text{"Reading the whole drive", "خواندن کل سطح دیسک"}
 	}
 	region := size / cells / block * block
-	slow := 0
+	slow, covered := 0, int64(0)
 	scan := time.Now()
-	for c := int64(0); c < cells && ctx.Err() == nil; c++ {
+	const sampleFor = 14 * time.Second
+	slots, shift := region/(4*block), make([]int64, cells)
+	for i := range shift {
+		shift[i] = rand.Int63n(max(slots, 1))
+	}
+	// A fast drive finishes the sample early and uses the time left for more rounds.
+	for i := int64(0); ctx.Err() == nil && ioErrs <= 200 && (i < cells || !full && i < cells*slots && time.Since(scan) < sampleFor); i++ {
+		c := i % cells
 		state := 1
 		start, end := c*region, (c+1)*region
 		if c == cells-1 {
 			end = size / block * block
 		}
 		if !full {
-			start += rand.Int63n(max((end-start)/block-4, 1)) * block
+			start += sampleSlot(i/cells, shift[c], slots) * 4 * block
 			end = min(end, start+4*block)
 		}
 		for at := start; at < end && ctx.Err() == nil; at += 4 * block {
@@ -109,7 +117,7 @@ func testDisk(ctx context.Context, j *Job) {
 				if ioErrs > 200 {
 					break
 				}
-			} else if time.Since(s) > 600*time.Millisecond && state < 2 {
+			} else if covered += min(4*block, end-at); time.Since(s) > 600*time.Millisecond && state < 2 {
 				state = 2
 			}
 			if full && (at/block)%64 == 0 {
@@ -123,17 +131,17 @@ func testDisk(ctx context.Context, j *Job) {
 		if state == 2 {
 			slow++
 		}
-		j.set(func() { j.Cells[c] = state })
+		j.set(func() { j.Cells[c] = max(j.Cells[c], state) })
 		if !full {
-			j.phase(0.2+0.8*float64(c)/cells, phase.En, phase.Fa)
-		}
-		if ioErrs > 200 {
-			break
+			done := min(float64(i)/cells, max(time.Since(scan).Seconds()/sampleFor.Seconds(), float64(i)/cells-0.02))
+			j.phase(0.2+0.79*min(done, 1), phase.En, phase.Fa)
 		}
 	}
 	j.set(func() {
 		delete(j.Metrics, "etaSec")
 		j.Metrics["slow"], j.Metrics["errors"] = slow, ioErrs
+		pct := float64(covered) / float64(size) * 100
+		j.Metrics["scannedGB"], j.Metrics["scannedPct"] = round1(float64(covered)/1e9), math.Round(pct*10)/10
 		if ioErrs > 0 {
 			j.Verdict.add("bad", "Unreadable places on the drive: %d. Back up the data and replace it.", "دیسک در %d نقطه خوانده نشد. از اطلاعات بکاپ بگیرید و دیسک را عوض کنید.", ioErrs)
 			return
@@ -143,9 +151,25 @@ func testDisk(ctx context.Context, j *Job) {
 		} else if full {
 			j.Verdict.add("ok", "The whole drive was read without errors.", "کل دیسک بدون خطا خوانده شد.")
 		} else {
-			j.Verdict.add("ok", "400 sampled regions were read without errors.", "نمونه‌برداری از 400 ناحیه دیسک بدون خطا بود.")
+			j.Verdict.add("ok", "A sample of %.1f GB (%.1f%% of the drive) was read without errors.", "نمونه‌ای به اندازه %.1f گیگابایت (%.1f%% از دیسک) بدون خطا خوانده شد.", float64(covered)/1e9, pct)
 		}
 	})
+}
+
+// sampleSlot picks which 4 MB piece of a region to read in each round. Pieces are
+// spread out and none repeats within slots rounds, so coverage is counted once.
+func sampleSlot(round, shift, slots int64) int64 {
+	if slots < 2 {
+		return 0
+	}
+	step := slots*618/1000 + 1
+	for a, b := step, slots; ; step++ {
+		for a, b = step, slots; b != 0; a, b = b, a%b {
+		}
+		if a == 1 {
+			return (shift + round*step) % slots
+		}
+	}
 }
 
 // testSmart runs the disk's own short self-test and waits for its result.

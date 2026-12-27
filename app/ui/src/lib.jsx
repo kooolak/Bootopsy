@@ -91,7 +91,9 @@ export const parts = computed(() => {
     if (id === 'disk' && !disksOf(i).length) { level = 'unknown'; reasons = [note(TT('No drive was found in this machine.', 'دیسکی روی این دستگاه پیدا نشد.'))]; }
     reasons.sort((a, b) => RANK[b.level] - RANK[a.level]);
     if (id === 'disk' && disksOf(i).length > 1) reasons = byDrive(reasons, disksOf(i));
-    return { id, name: NAMES[id], level, reasons, busy, show: busy || level };
+    // A sample or a single pass is not the same as a full check, so it is named differently.
+    const quick = level === 'ok' && (needed[id]?.(i) ?? []).some(k => js[k]?.mode !== 'full');
+    return { id, name: NAMES[id], level, reasons, busy, quick, show: busy || level, word: quick && !busy ? T('Passed quick test', 'قبول در تست سریع') : WORD[busy || level] };
   });
 });
 
@@ -102,7 +104,7 @@ export const overall = computed(() => {
   if (bad.length) return { level: 'bad', title: T('Not ready to hand over', 'این دستگاه آماده تحویل نیست'), text: T(`${list(bad)} ${bad.length > 1 ? 'have' : 'has'} a fault.`, `${list(bad)} مشکل دارد.`) };
   if (left.length) return { level: 'unknown', title: left.length === p.length ? T('This machine has not been tested yet', 'این دستگاه هنوز تست نشده') : T(`${left.length} ${left.length > 1 ? 'parts' : 'part'} still to test`, `${L(left.length)} بخش هنوز تست نشده`), text: watch.length ? T(`${list(watch)} ${watch.length > 1 ? 'need' : 'needs'} a look.`, `${list(watch)} نیاز به بررسی دارد.`) : left.length === p.length ? '' : list(left) };
   if (watch.length) return { level: 'watch', title: T('Usable, with some notes', 'قابل استفاده است، با چند نکته'), text: T(`${list(watch)} ${watch.length > 1 ? 'need' : 'needs'} a look.`, `${list(watch)} نیاز به بررسی دارد.`) };
-  return { level: 'ok', title: T('Ready to hand over', 'این دستگاه آماده تحویل است'), text: T('Every part was tested and is healthy.', 'همه بخش‌ها تست شدند و سالم هستند.') };
+  return { level: 'ok', title: T('Ready to hand over', 'این دستگاه آماده تحویل است'), text: p.some(x => x.quick) ? T('No fault was found. Some parts had only the quick test; the report says how much was checked.', 'خطایی پیدا نشد. بعضی بخش‌ها فقط تست سریع شدند؛ گزارش می‌گوید چه مقدار بررسی شده.') : T('Every part was fully tested and no fault was found.', 'همه بخش‌ها کامل تست شدند و خطایی پیدا نشد.') };
 });
 
 export const activeJob = computed(() => Object.values(jobs.value).find(j => j.state === 'running'));

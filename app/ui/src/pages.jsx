@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { inv, live, jobs, parts, overall, form, start, stop, api, L, gb, mb, ghz, clock, nf, WORD, disksOf, version, T, tx } from './lib.jsx';
 import { Icon, Section, Specs, Split } from './ui.jsx';
-import { reportHTML, reportData, reportRow } from './report.js';
+import { reportHTML, reportData, reportRow } from './report.jsx';
 
 export function JobBar({ k, quick, full, quickLabel = T('Quick test', 'تست سریع'), fullLabel = T('Full test', 'تست کامل') }) {
   const j = jobs.value[k], [kind, target] = k.split(':');
@@ -48,14 +48,16 @@ export function CpuPage() {
   useEffect(() => { if (l) setHist(h => [...h, [Date.now() / 1000, l.cpuTemp, l.cpuMHz]].slice(-90)); }, [l]);
   const s = j?.samples.length > 1 ? j.samples.map(x => [x.t, x.temp, x.mhz]) : hist;
   const top = Math.max(c.maxMHz, ...s.map(x => x[2]), 1000) / 1000;
+  const lim = c.limits, none = T('Not reported', 'گزارش نمی‌شود');
   return <Split>
-    <Section title={T('Stress test', 'تست فشار')}><p>{T('Checks that every core calculates correctly, then how cooling copes with full load. The fan will get loud; that is normal.', 'اول درستی محاسبه هر هسته و بعد خنک‌کننده زیر فشار کامل بررسی می‌شود. فن بلند می‌شود و این طبیعی است.')}</p>
+    <Section title={T('Stress test', 'تست فشار')}><p>{T('Every core repeats a calculation whose answer is known in advance, cold and again hot. In between, full load shows how the cooling copes. The fan will get loud; that is normal.', 'هر هسته محاسبه‌ای را تکرار می‌کند که جوابش از قبل معلوم است، یک بار سرد و یک بار داغ. بین این دو، فشار کامل وضع خنک‌کننده را نشان می‌دهد. فن بلند می‌شود و این طبیعی است.')}</p>
       <JobBar k="cpu:" quick={T('The quick test takes 90 seconds, the full test 12 minutes.', 'تست سریع 90 ثانیه و تست کامل 12 دقیقه است.')} full=" " />
-      <div class="lines">{s.some(x => x[1]) ? <Line data={s.map(x => [x[0], x[1]])} unit="°C" label={T('Temperature', 'دما')} max={110} min={25} warn={m.tempLimit} /> : <p class="muted">{T('No processor temperature sensor was found.', 'سنسور دمای پردازنده پیدا نشد.')}</p>}
-        <Line data={s.map(x => [x[0], x[2] / 1000])} unit="GHz" label={T('Average core speed', 'سرعت میانگین هسته‌ها')} max={Math.ceil(top)} /></div>
+      <div class="lines">{s.some(x => x[1]) ? <Line data={s.map(x => [x[0], x[1]])} unit="°C" label={T('Temperature', 'دما')} max={120} min={20} warn={c.limits.tempC} /> : <p class="muted">{T('No processor temperature sensor was found.', 'سنسور دمای پردازنده پیدا نشد.')}</p>}
+        <Line data={s.map(x => [x[0], x[2] / 1000])} unit="GHz" label={T('Average core speed', 'سرعت میانگین هسته‌ها')} max={Math.ceil(top)} warn={c.limits.baseMHz / 1000} /></div>
     </Section>
-    <Specs title={T('Test result', 'نتیجه تست')} rows={m.checks ? [[T('Highest temperature', 'بیشترین دما'), m.maxTemp ? L(Math.round(m.maxTemp) + ' °C') : '', false], [T('Sustained speed under load', 'سرعت پایدار زیر فشار'), m.sustainedMHz ? ghz(m.sustainedMHz) : ''], [T('Highest power', 'بیشترین توان'), m.maxWatt ? L(m.maxWatt + ' W') : ''], [T('Slowed down by heat', 'کاهش سرعت از گرما'), T(`${m.throttle} ${m.throttle === 1 ? 'time' : 'times'}`, `${L(m.throttle)} بار`), m.throttle > 50], [T('Calculations checked', 'محاسبه بررسی‌شده'), nf(m.checks)]] : []} />
-    <Specs title={T('Details', 'مشخصات')} rows={[[T('Model', 'مدل'), L(c.model)], [T('Cores / threads', 'هسته و رشته'), L(`${c.cores} / ${c.threads}`)], [T('Top speed', 'بیشترین سرعت'), c.maxMHz ? ghz(c.maxMHz) : ''], [T('L3 cache', 'کش سطح 3'), c.cacheKB ? L(Math.round(c.cacheKB / 1024) + ' MB') : ''], [T('Virtualization', 'مجازی‌سازی'), c.virt ? T('Available', 'دارد') : T('Missing or turned off', 'ندارد یا خاموش است')], [T('Fan', 'فن'), l?.fans.length ? L(l.fans.map(f => f + ' RPM').join(', ')) : ''], [T('Load now', 'مصرف الان'), l ? L(l.cpuUtil + '%') : '']]} />
+    <Specs title={T('Test result', 'نتیجه تست')} rows={m.checks ? [[T('Highest temperature', 'بیشترین دما'), m.maxTemp ? L(Math.round(m.maxTemp) + ' °C') : '', false], [T('Sustained speed under load', 'سرعت پایدار زیر فشار'), m.sustainedMHz ? ghz(m.sustainedMHz) : ''], [T('Highest power', 'بیشترین توان'), m.maxWatt ? L(m.maxWatt + ' W') : ''], [T('Settled power under load', 'توان پایدار زیر فشار'), m.watt ? L(m.watt + ' W') : ''], [T('Hardware errors logged', 'خطای سخت‌افزاری ثبت‌شده'), L(m.hardwareErrors ?? 0), m.hardwareErrors > 0], [T('Calculations checked', 'محاسبه بررسی‌شده'), nf(m.checks)]] : []} />
+    <Specs title={T('This processor\'s own limits', 'حدهای خود این پردازنده')} rows={[[T('Temperature limit', 'حد دما'), lim.tempC ? L(lim.tempC + ' °C') : none], [T('Room left now', 'فاصله فعلی تا حد دما'), lim.tempC && l?.cpuTemp ? L(Math.round(lim.tempC - l.cpuTemp) + ' °C') : ''], [T('Rated speed', 'سرعت پایه'), lim.baseMHz ? ghz(lim.baseMHz) : none], [T('Lasting power limit', 'حد توان پیوسته'), lim.sustainW ? L(lim.sustainW + ' W') : none], [T('Short power limit', 'حد توان کوتاه‌مدت'), lim.boostW ? L(lim.boostW + ' W') : ''], [T('Machine shuts down at', 'دمای خاموشی دستگاه'), lim.shutdownC ? L(lim.shutdownC + ' °C') : '']]} />
+    <Specs title={T('Details', 'مشخصات')} rows={[[T('Model', 'مدل'), L(c.model)], [T('Code name', 'نام رمز'), c.codeName && L(c.codeName)], [T('Cores / threads', 'هسته و رشته'), L(`${c.cores} / ${c.threads}`)], [T('Top speed', 'بیشترین سرعت'), c.maxMHz ? ghz(c.maxMHz) : ''], [T('L3 cache', 'کش سطح 3'), c.cacheKB ? L(Math.round(c.cacheKB / 1024) + ' MB') : ''], [T('Virtualization', 'مجازی‌سازی'), c.virt ? T('Available', 'دارد') : T('Missing or turned off', 'ندارد یا خاموش است')], [T('Fan', 'فن'), l?.fans.length ? L(l.fans.map(f => f + ' RPM').join(', ')) : ''], [T('Load now', 'مصرف الان'), l ? L(l.cpuUtil + '%') : '']]} />
     <Specs title={T('Temperature sensors', 'سنسورهای دما')} rows={(l?.temps ?? []).slice(0, 10).map(t => [L(t.name), L(Math.round(t.c) + ' °C')])} />
   </Split>;
 }
@@ -69,7 +71,7 @@ export function RamPage() {
       {r.slots.length > 0 && <div class="sticks">{r.slots.map(s => <div class={s.sizeMB ? '' : 'empty'}><b>{s.sizeMB ? mb(s.sizeMB) : T('Empty', 'خالی')}</b><span>{L(s.slot)}</span>{s.sizeMB > 0 && <><span>{L([s.type, s.speed].filter(Boolean).join(' '))}</span><span>{L([s.maker, s.part].filter(Boolean).join(' '))}</span></>}</div>)}</div>}
     </Section>
     <Section title={T('Memory error test', 'تست خطای رم')}><p>{T('Writes different patterns to memory and reads them back to find faulty bits.', 'الگوهای مختلف در رم نوشته و دوباره خوانده می‌شود تا بیت خراب پیدا شود.')}</p>
-      <JobBar k="ram:" quick={T('The quick test checks up to 6 GB once. The full test checks all free memory three times.', `تست سریع تا ${L('6 GB')} را یک دور و تست کامل همه رم آزاد را سه دور بررسی می‌کند.`)} full=" " />
+      <JobBar k="ram:" quick={T('The quick test writes and reads four patterns once in all free memory. The full test does eight patterns, three times.', 'تست سریع چهار الگو را یک دور در همه رم آزاد می‌نویسد و می‌خواند. تست کامل هشت الگو را سه دور اجرا می‌کند.')} full=" " />
       {j?.cells.length > 0 && <CellMap cells={j.cells} cols={Math.min(Math.max(Math.ceil(Math.sqrt(j.cells.length * 6)), 12), 64)} legend={[[1, T('Written', 'نوشته شد')], [2, T('Read back correctly', 'خوانده شد و درست بود')], [3, T('Error', 'خطا')]]} />}
       <p class="muted">{T(<>Memory the app itself uses is not tested. To test all of it, choose {L('Memtest86+')} in the start menu.</>, <>بخشی از رم که خود اپ استفاده می‌کند تست نمی‌شود. برای تست 100 درصد، در منوی شروع {L('Memtest86+')} را انتخاب کنید.</>)}</p>
     </Section>
@@ -91,22 +93,23 @@ export function DiskPage() {
       <div class="figures">{d.hours != null && <p><b>{nf(d.hours)}</b>{T('hours in use', 'ساعت کارکرد')}</p>}{d.cycles != null && <p><b>{nf(d.cycles)}</b>{T('power-ons', 'بار روشن شدن')}</p>}{d.writtenTB > 0 && <p><b>{L(d.writtenTB + ' TB')}</b>{T('written', 'داده نوشته‌شده')}</p>}{d.tempC != null && <p><b>{L(d.tempC + ' °C')}</b>{T('temperature', 'دما')}</p>}</div>
     </Section>
     <Section title={T('Read test', 'تست خواندن')}><p>{T('Only reads the drive. Nothing on it changes.', 'فقط از دیسک خوانده می‌شود و هیچ اطلاعاتی تغییر نمی‌کند.')}</p>
-      <JobBar k={'disk:' + d.name} quick={T('The quick test samples 400 regions. The full test reads the whole drive, which takes hours on a hard drive.', 'تست سریع از 400 ناحیه نمونه می‌گیرد. تست کامل کل دیسک را می‌خواند و برای هارد چند ساعت طول می‌کشد.')} full=" " />
+      <JobBar k={'disk:' + d.name} quick={T('The quick test reads a sample spread over 400 regions and says how much it covered. The full test reads the whole drive, which takes hours on a hard drive.', 'تست سریع از 400 ناحیه نمونه می‌خواند و مقدار پوشش را می‌گوید. تست کامل کل دیسک را می‌خواند و برای هارد چند ساعت طول می‌کشد.')} full=" " />
       {j?.cells.length > 0 && <CellMap cells={j.cells} cols={50} legend={[[1, T('Healthy', 'سالم')], [2, T('Slow', 'کند')], [3, T('Unreadable', 'خوانده نشد')]]} />}
     </Section>
     {d.smart && <Section title={T('Drive self-test', 'تست داخلی دیسک')}><p>{T('The drive checks its own parts. This takes about 2 minutes.', 'خود دیسک قطعاتش را بررسی می‌کند. حدود 2 دقیقه طول می‌کشد.')}</p><JobBar k={'smart:' + d.name} quick=" " quickLabel={T('Start self-test', 'شروع تست داخلی')} />{s && !['running', 'queued'].includes(s.state) && s.verdict.reasons.map(r => <p class={s.verdict.level === 'bad' ? 'warn' : ''}>{tx(r)}</p>)}</Section>}
-    <Specs title={T('Read test result', 'نتیجه تست خواندن')} rows={m.readMBs ? [[T('Read speed', 'سرعت خواندن'), L(nf(m.readMBs) + ' MB/s')], [T('Slowest section', 'کندترین بخش'), L(nf(m.readMinMBs) + ' MB/s')], [T('Random reads', 'خواندن تصادفی'), L(nf(m.iops) + ' IOPS')], [T('Slow regions', 'ناحیه کند'), m.slow != null ? L(m.slow) : '', m.slow > 4], [T('Read errors', 'خطای خواندن'), m.errors != null ? L(m.errors) : '', m.errors > 0]] : []} />
+    <Specs title={T('Read test result', 'نتیجه تست خواندن')} rows={m.readMBs ? [[T('Covered', 'مقدار خوانده‌شده'), m.scannedGB ? L(`${m.scannedGB} GB (${m.scannedPct}%)`) : ''], [T('Read speed', 'سرعت خواندن'), L(nf(m.readMBs) + ' MB/s')], [T('Slowest section', 'کندترین بخش'), L(nf(m.readMinMBs) + ' MB/s')], [T('Random reads', 'خواندن تصادفی'), L(nf(m.iops) + ' IOPS')], [T('Slow regions', 'ناحیه کند'), m.slow != null ? L(m.slow) : '', m.slow > 4], [T('Read errors', 'خطای خواندن'), m.errors != null ? L(m.errors) : '', m.errors > 0]] : []} />
     <Specs title={T('Error counters', 'شمارنده‌های خطا')} rows={d.attrs.map(a => [tx(a.name), L(a.value), a.bad])} />
-    <Specs title={T('Details', 'مشخصات')} rows={[[T('Model', 'مدل'), L(d.model)], [T('Capacity', 'ظرفیت'), gb(d.bytes)], [T('Type', 'نوع'), KIND[d.kind]], [T('Serial number', 'سریال'), L(d.serial)], [T('Firmware', 'فریمور'), L(d.firmware)]]} />
+    <Specs title={T('Details', 'مشخصات')} rows={[[T('Model', 'مدل'), L(d.model)], [T('Capacity', 'ظرفیت'), gb(d.bytes)], [T('Type', 'نوع'), KIND[d.kind]], [T('Connection', 'اتصال'), d.link && L(d.link)], [T('Best connection', 'بیشترین توان اتصال'), d.linkMax && d.linkMax !== d.link && L(d.linkMax)], [T('Temperature limit', 'حد دما'), d.limitC ? L(d.limitC + ' °C') : T('Not reported', 'گزارش نمی‌شود')], [T('Serial number', 'سریال'), L(d.serial)], [T('Firmware', 'فریمور'), L(d.firmware)]]} />
   </Split>;
 }
 
 export function ReportPage() {
   const f = form.value, set = k => e => { form.value = { ...form.value, [k]: e.target.value }; };
-  const [t, setT] = useState(null), [dev, setDev] = useState(''), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), s = inv.value.system;
+  const [t, setT] = useState(null), [dev, setDev] = useState(''), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [view, setView] = useState(null), s = inv.value.system;
+  useEffect(() => { if (!view) return; const f = e => { if (e.key === 'Escape') setView(null); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [view]);
   const look = () => api('targets').then(x => { setT(x); setDev(d => x.some(y => y.dev === d) ? d : x[0]?.dev ?? ''); });
   useEffect(() => { look(); const i = setInterval(look, 3000); return () => clearInterval(i); }, []);
-  const save = async () => { setBusy(true); setMsg(null); try { const r = await api('save', { dev, html: reportHTML(), data: reportData(), row: reportRow() }); setMsg({ path: r.path, own: t.find(x => x.dev === dev)?.own }); } catch (e) { setMsg({ text: e.message }); } setBusy(false); };
+  const save = async () => { setBusy(true); setMsg(null); try { const r = await api('save', { dev, html: await reportHTML(), data: reportData(), row: reportRow() }); setMsg({ path: r.path, own: t.find(x => x.dev === dev)?.own }); } catch (e) { setMsg({ text: e.message }); } setBusy(false); };
   return <Split>
     <Section title={T('Handover details', 'مشخصات تحویل')}><div class="fields">
       <label>{T('Asset tag', 'کد اموال')}<input dir="auto" value={f.tag} onInput={set('tag')} /></label><label>{T('Technician', 'نام تکنسین')}<input dir="auto" value={f.tech} onInput={set('tech')} /></label>
@@ -114,11 +117,12 @@ export function ReportPage() {
     <Section title={T('Save to USB', 'ذخیره روی فلش')}>
       {t && !t.length ? <p>{T(<>No USB stick to save to was found. Connect one formatted as {L('FAT32')} or {L('exFAT')}.</>, <>فلشی برای ذخیره پیدا نشد. یک فلش با فرمت {L('FAT32')} یا {L('exFAT')} وصل کنید.</>)}</p> : <p>{T(<>Saves this machine's report and adds a row to {L('devices.csv')}, a list of every machine tested. It opens in Excel.</>, <>گزارش این دستگاه و یک ردیف در فایل {L('devices.csv')} ذخیره می‌شود. این فایل با اکسل باز می‌شود و فهرست همه دستگاه‌های تست‌شده است.</>)}</p>}
       {t?.length > 1 && <label class="pick">{T('Save to', 'محل ذخیره')}<select value={dev} onChange={e => setDev(e.target.value)}>{t.map(x => <option value={x.dev}>{x.own ? T('This stick', 'همین فلش') : L(x.label || x.dev)} ({L(x.gb + ' GB')})</option>)}</select></label>}
-      <button class="primary" disabled={!dev || busy} onClick={save}>{busy ? T('Saving', 'در حال ذخیره') : T('Save report', 'ذخیره گزارش')}</button>{msg && <p class={msg.path ? 'good' : 'warn'} role="status">{!msg.path ? msg.text : <>{T(<>Report saved to {L(msg.path)}.</>, <>گزارش در {L(msg.path)} ذخیره شد.</>)} {msg.own
+      <div class="row"><button class="primary" disabled={!dev || busy} onClick={save}>{busy ? T('Saving', 'در حال ذخیره') : T('Save report', 'ذخیره گزارش')}</button> <button onClick={async () => setView(await reportHTML())}>{T('Preview report', 'پیش‌نمایش گزارش')}</button></div>{msg && <p class={msg.path ? 'good' : 'warn'} role="status">{!msg.path ? msg.text : <>{T(<>Report saved to {L(msg.path)}.</>, <>گزارش در {L(msg.path)} ذخیره شد.</>)} {msg.own
         ? T('Shut the machine down before you remove this stick.', 'قبل از جدا کردن این فلش، دستگاه را خاموش کنید.')
         : T('You can remove that stick now.', 'حالا می‌توانید آن فلش را جدا کنید.')}</>}</p>}
     </Section>
-    <section class="summary"><h2>{T('Results', 'خلاصه نتیجه')}</h2><table><tbody>{parts.value.map(p => <tr class={p.level}><th>{p.name}</th><td class="st"><Icon s={p.level} />{WORD[p.level]}</td><td>{p.reasons.map(r => r.text).join(' ')}</td></tr>)}</tbody></table></section>
+    {view && <div class="preview" role="dialog" aria-label={T('Report preview', 'پیش‌نمایش گزارش')}><button class="primary" autofocus onClick={() => setView(null)}>{T('Close preview', 'بستن پیش‌نمایش')}</button><iframe srcdoc={view} title={T('Report preview', 'پیش‌نمایش گزارش')} /></div>}
+    <section class="summary"><h2>{T('Results', 'خلاصه نتیجه')}</h2><table><tbody>{parts.value.map(p => <tr class={p.level}><th>{p.name}</th><td class="st"><Icon s={p.level} />{p.level === p.show ? p.word : WORD[p.level]}</td><td>{p.reasons.map(r => r.text).join(' ')}</td></tr>)}</tbody></table></section>
     <Specs title={T('Machine', 'دستگاه')} rows={[[T('Maker', 'سازنده'), L(s.vendor)], [T('Model', 'مدل'), L(s.product)], [T('Serial number', 'سریال'), L(s.serial || '?')], [T('Motherboard', 'مادربرد'), L(s.board)], [L('BIOS'), L(`${s.bios} (${s.biosDate})`)], [L('TPM'), s.tpm ? L(s.tpm) : T('Not found', 'پیدا نشد')], [L('Secure Boot'), { on: T('On', 'روشن'), off: T('Off', 'خاموش') }[s.secureBoot] ?? (s.uefi ? T('Unknown', 'نامشخص') : T('Started in legacy BIOS mode', 'بوت با BIOS قدیمی'))], [T('Windows licence', 'لایسنس ویندوز'), s.winKeyTail ? T(`In firmware, …-${s.winKeyTail}`, `روی مادربرد هست، ${L('…-' + s.winKeyTail)}`) : T('Not found in firmware', 'روی مادربرد پیدا نشد')], [T('App', 'برنامه'), L(`${APP_NAME} ${version.value}`)], [T('Author', 'نویسنده'), L(APP_AUTHOR)]]} />
   </Split>;
 }

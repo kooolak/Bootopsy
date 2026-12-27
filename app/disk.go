@@ -29,6 +29,9 @@ type Disk struct {
 	Hours    *int64   `json:"hours"`
 	Cycles   *int64   `json:"cycles"`
 	TempC    *int64   `json:"tempC"`
+	LimitC   int64    `json:"limitC"` // the drive's own temperature limit, 0 if not reported
+	Link     string   `json:"link"`
+	LinkMax  string   `json:"linkMax"`
 	WrittenT float64  `json:"writtenTB"`
 	Attrs    []Attr   `json:"attrs"`
 	Verdict  Verdict  `json:"verdict"`
@@ -43,7 +46,16 @@ type smartJSON struct {
 	} `json:"smart_status"`
 	Temperature *struct {
 		Current int64 `json:"current"`
+		Limit   int64 `json:"op_limit_max"`
 	} `json:"temperature"`
+	Interface struct {
+		Max struct {
+			String string `json:"string"`
+		} `json:"max"`
+		Current struct {
+			String string `json:"string"`
+		} `json:"current"`
+	} `json:"interface_speed"`
 	PowerOn *struct {
 		Hours int64 `json:"hours"`
 	} `json:"power_on_time"`
@@ -136,7 +148,14 @@ func readDisks() []Disk {
 func (d *Disk) readSmart() {
 	d.Verdict = Verdict{Level: "unknown", Reasons: []Text{}}
 	var s smartJSON
-	if json.Unmarshal([]byte(run(20*time.Second, "smartctl", "-j", "-a", "/dev/"+d.Name)), &s) == nil {
+	args := []string{"-j", "-a", "/dev/" + d.Name}
+	if d.Kind == "hdd" || d.Kind == "ssd" {
+		args = []string{"-j", "-a", "-l", "scttempsts", "/dev/" + d.Name}
+	}
+	if d.Kind == "nvme" {
+		d.readNVMe()
+	}
+	if json.Unmarshal([]byte(run(20*time.Second, "smartctl", args...)), &s) == nil {
 		if s.ModelName != "" {
 			d.Model = s.ModelName
 		}
@@ -158,6 +177,29 @@ func (d *Disk) readSmart() {
 	}
 }
 
+// readNVMe adds what the kernel knows: the drive's own warning temperature and
+// how fast it is connected.
+func (d *Disk) readNVMe() {
+	dev := "/sys/block/" + d.Name + "/device"
+	if ctrl, _, _ := strings.Cut(strings.TrimPrefix(d.Name, "nvme"), "n"); len(glob(dev+"/hwmon*")) == 0 {
+		dev = "/sys/class/nvme/nvme" + ctrl
+	}
+	for _, f := range glob(dev + "/hwmon*/temp1_max") {
+		if v, ok := readInt(f); ok && v >= 40000 && v <= 110000 {
+			d.LimitC = v / 1000
+		}
+	}
+	link := func(kind string) string {
+		s, w := readStr(dev+"/device/"+kind+"_link_speed"), readStr(dev+"/device/"+kind+"_link_width")
+		gen := map[string]string{"2.5": "1", "5.0": "2", "8.0": "3", "16.0": "4", "32.0": "5", "64.0": "6"}[strings.SplitN(s, " ", 2)[0]]
+		if gen == "" || w == "" || w == "0" {
+			return ""
+		}
+		return "PCIe " + gen + ".0 x" + w
+	}
+	d.Link, d.LinkMax = link("current"), link("max")
+}
+
 func (d *Disk) apply(s smartJSON) {
 	if s.Status != nil {
 		d.Smart, d.Passed = true, &s.Status.Passed
@@ -167,8 +209,11 @@ func (d *Disk) apply(s smartJSON) {
 	}
 	if s.Temperature != nil && s.Temperature.Current > 0 {
 		d.TempC = &s.Temperature.Current
-		if limit := map[string]int64{"hdd": 55}[d.Kind]; s.Temperature.Current > max(limit, 0) && (limit > 0 || s.Temperature.Current > 70) {
-			d.Verdict.add("watch", "The drive is at %d °C, hotter than usual.", "دمای دیسک %d درجه و بالاتر از حد معمول است.", s.Temperature.Current)
+		if l := s.Temperature.Limit; l >= 40 && l <= 110 && d.LimitC == 0 {
+			d.LimitC = l
+		}
+		if d.LimitC > 0 && *d.TempC >= d.LimitC {
+			d.Verdict.add("watch", "The drive is at %d °C, at or above its own limit of %d °C.", "دمای دیسک %d درجه است و به حد مجاز خودش (%d درجه) رسیده.", *d.TempC, d.LimitC)
 		}
 	}
 	if s.PowerOn != nil {
@@ -178,6 +223,9 @@ func (d *Disk) apply(s smartJSON) {
 		}
 	}
 	d.Cycles = s.PowerCycles
+	if c, m := s.Interface.Current.String, s.Interface.Max.String; c != "" {
+		d.Link, d.LinkMax = "SATA "+c, "SATA "+m
+	}
 	add := func(name Text, v string, bad bool) { d.Attrs = append(d.Attrs, Attr{name, v, bad}) }
 	life := func(remaining float64) {
 		remaining = max(remaining, 0)

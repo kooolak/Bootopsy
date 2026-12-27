@@ -16,7 +16,8 @@ function Box({ x, y, w, d, z, h, c }) {
   </g>;
 }
 
-export function Machine({ parts }) {
+// bare leaves out the labels, for the printed report.
+export function Machine({ parts, bare }) {
   const i = inv.value, by = Object.fromEntries(parts.map(p => [p.id, p]));
   const laptop = i.system.laptop, bat = (live.value?.batteries ?? i.batteries)[0];
   const lift = laptop ? 122 : 150;
@@ -32,7 +33,7 @@ export function Machine({ parts }) {
   // [part, anchor on the drawing, side, label height, value]
   const rtl = lang.value === 'fa', anchor = side => (side === 'r') === rtl ? 'end' : 'start';
   const labels = [
-    ['camera', P(150, 6, zScreen + 8), 'l', 62, i.cameras.length ? T('Detected', 'شناسایی شد') : T('Not detected', 'شناسایی نشد')],
+    ['camera', P(150, 6, zScreen + 8), 'l', 62, i.cameras.length ? by.camera?.show === 'unknown' ? T('Detected', 'شناسایی شد') : '' : T('Not detected', 'شناسایی نشد')],
     ['display', P(W - 14, 60, zScreen + 8), 'r', 112, i.displays[0]?.mode ? L(i.displays[0].mode) : ''],
     ['keyboard', P(36, 98, zKeys + 12), 'l', 206, ''],
     ['sound', P(W - 10, 40, zKeys + 8), 'r', 232, ''],
@@ -44,7 +45,7 @@ export function Machine({ parts }) {
     ['ports', P(12, D - 28, zBoard + 12), 'l', 368, ''],
     ['battery', P(30, 150, zBat + 18), 'l', 560, bat?.health != null ? L(Math.round(bat.health) + '%') + T(' of original', ' روز اول') : ''],
   ];
-  return <svg class="machine" viewBox="0 0 830 612" role="group" aria-label={T('Map of the machine\'s parts', 'نقشه قطعات دستگاه')}>
+  return <svg class="machine" viewBox={bare ? '185 10 460 590' : '0 0 830 612'} role="group" aria-label={T('Map of the machine\'s parts', 'نقشه قطعات دستگاه')}>
     <g class="guides">{[[0, D], [W, D], [W, 0]].map(([x, y]) => { const a = P(x, y, laptop ? zBat : zBoard), b = P(x, y, zScreen); return <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />; })}</g>
     {laptop && <g class="layer l0">
       <Box x={0} y={0} w={W} d={D} z={zBat} h={8} c="plate" />
@@ -71,15 +72,15 @@ export function Machine({ parts }) {
       <Part id="display"><Box x={10} y={14} w={W - 20} d={D - 24} z={zScreen + 8} h={2} c={c('display')} /></Part>
       <Part id="camera"><Box x={140} y={3} w={20} d={8} z={zScreen + 8} h={3} c={c('camera')} /></Part>
     </g>
-    <g class="labels">{labels.filter(l => by[l[0]]).map(([id, a, side, y, v]) => {
+    {!bare && <g class="labels">{labels.filter(l => by[l[0]]).map(([id, a, side, y, v]) => {
       const x = side === 'r' ? 672 : 158, p = by[id];
       return <g class={'label ' + p.show} tabIndex={0} role="button" aria-label={T(`${p.name}, ${WORD[p.show]}`, `${p.name}، ${WORD[p.show]}`)} onClick={() => { route.value = id; }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); route.value = id; } }}>
         <rect x={side === 'r' ? x : 0} y={y - 24} width={side === 'r' ? 158 : 158} height={56} rx={6} class="hit" />
         <polyline points={pts([[x + (side === 'r' ? 0 : 0), y], [x + (side === 'r' ? -28 : 28), y], a])} />
         <circle cx={a[0]} cy={a[1]} r={3.5} />
         <text x={side === 'r' ? x + 10 : x - 10} y={y + 1} text-anchor={anchor(side)} class="n">{p.name}</text>
-        <text x={side === 'r' ? x + 10 : x - 10} y={y + 21} text-anchor={anchor(side)} class="v">{p.show === 'unknown' ? (v || WORD.unknown) : v && !p.busy ? T(`${WORD[p.show]}, ${v}`, `${WORD[p.show]}، ${v}`) : WORD[p.show]}</text>
+        <text x={side === 'r' ? x + 10 : x - 10} y={y + 21} text-anchor={anchor(side)} class="v">{p.show === 'unknown' ? (v || WORD.unknown) : v && !p.busy ? T(`${p.quick ? 'Passed' : WORD[p.show]}, ${v}`, `${p.quick ? 'قبول' : WORD[p.show]}، ${v}`) : p.word}</text>
       </g>;
-    })}</g>
+    })}</g>}
   </svg>;
 }

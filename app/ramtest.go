@@ -100,6 +100,8 @@ func physAddr(ptr unsafe.Pointer) uint64 {
 
 func testRAM(ctx context.Context, j *Job) {
 	totalMB := meminfo("MemTotal") / 1024
+	installedMB := max(totalMB, int64(getInventory(false).Memory.TotalMB))
+	faults := hardwareErrors()
 	freeMB := meminfo("MemAvailable") / 1024
 	// Leave room for the interface; the rest is claimed for the test.
 	useMB := freeMB - max(500, totalMB/20)
@@ -108,7 +110,6 @@ func testRAM(ctx context.Context, j *Job) {
 	if j.Mode == "full" {
 		passes = 3
 	} else {
-		useMB = min(useMB, 6144)
 		kinds = []int{2, 3, 4, 5}
 	}
 	nChunks := int(useMB << 20 / chunkBytes)
@@ -222,13 +223,18 @@ func testRAM(ctx context.Context, j *Job) {
 	gbps := round1(float64(bytes.Load()) / 1e9 / time.Since(t0).Seconds())
 	j.set(func() {
 		mb := int64(n * chunkBytes >> 20)
+		logged := hardwareErrors() - faults
+		j.Metrics["patterns"], j.Metrics["passes"], j.Metrics["hardwareErrors"] = len(kinds), passes, logged
 		j.Metrics["errors"], j.Metrics["gbps"] = errs.Load(), gbps
-		j.Metrics["coverage"] = min(100, mb*100/max(totalMB, 1))
+		j.Metrics["coverage"] = min(100, mb*100/max(installedMB, 1))
 		if e := errs.Load(); e > 0 {
 			j.Metrics["address"], j.Metrics["bits"] = fmt.Sprintf("0x%X", firstAddr), bits.OnesCount64(flipped.Load())
 			j.Verdict.add("bad", "Memory errors found: %d. Test the modules one at a time to find the faulty one.", "%d خطا در رم پیدا شد. ماژول‌ها را تک‌تک تست کنید تا ماژول خراب مشخص شود.", e)
 		} else {
-			j.Verdict.add("ok", "Tested %.1f GB of memory and found no errors.", "%.1f گیگابایت از رم تست شد و خطایی پیدا نشد.", float64(mb)/1024)
+			j.Verdict.add("ok", "No errors in %.1f GB, %d%% of the installed memory.", "در %.1f گیگابایت، یعنی %d%% از رم نصب‌شده، خطایی پیدا نشد.", float64(mb)/1024, min(100, mb*100/max(installedMB, 1)))
+			if logged > 0 {
+				j.Verdict.add("watch", "The machine corrected memory or processor errors during the test: %d. Run Memtest86+.", "دستگاه هنگام تست %d خطای رم یا پردازنده را خودش اصلاح کرد. Memtest86+ را اجرا کنید.", logged)
+			}
 		}
 	})
 }
