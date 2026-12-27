@@ -9,7 +9,7 @@ export function Icon({ s }) {
 }
 export const Section = ({ title, children }) => <section class="block"><h2>{title}</h2>{children}</section>;
 export function Specs({ title, rows }) {
-  rows = rows.filter(r => r[1] !== '' && r[1] != null);
+  rows = rows.filter(r => r[1] !== '' && r[1] !== false && r[1] != null);
   return rows.length ? <section class="specs"><h2>{title}</h2><dl>{rows.map(([k, v, bad]) => <div class={bad ? 'bad' : ''}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section> : null;
 }
 export function Result({ id, ready, ok, bad, okText, badText }) {
@@ -25,6 +25,6 @@ export function Result({ id, ready, ok, bad, okText, badText }) {
 // Puts reference tables beside the work area instead of under it.
 export function Split({ children }) {
   const flat = c => toChildArray(c).flatMap(x => x?.type === Fragment ? flat(x.props.children) : [x]);
-  const all = flat(children), side = all.filter(c => c.type === Specs), used = side.some(c => c.props.rows.some(r => r[1] !== '' && r[1] != null));
+  const all = flat(children), side = all.filter(c => c.type === Specs), used = side.some(c => c.props.rows.some(r => r[1] !== '' && r[1] !== false && r[1] != null));
   return <div class={used ? 'split' : 'split single'}><div>{all.filter(c => c.type !== Specs)}</div>{used && <aside>{side}</aside>}</div>;
 }

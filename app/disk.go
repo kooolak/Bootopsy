@@ -86,6 +86,9 @@ type smartJSON struct {
 	} `json:"nvme_smart_health_information_log"`
 }
 
+// nvmeHot is the temperature bit of the NVMe critical warning.
+const nvmeHot = 2
+
 var partSuffix = regexp.MustCompile(`^(nvme\d+n\d+|mmcblk\d+)p\d+$|^(sd[a-z]+)\d+$`)
 
 func parentDisk(dev string) string {
@@ -203,7 +206,8 @@ func (d *Disk) readNVMe() {
 func (d *Disk) apply(s smartJSON) {
 	if s.Status != nil {
 		d.Smart, d.Passed = true, &s.Status.Passed
-		if !s.Status.Passed {
+		// smartctl also reports a hot SSD as failed; that alone is judged below.
+		if !s.Status.Passed && !(s.NVMe != nil && s.NVMe.Critical == nvmeHot) {
 			d.Verdict.add("bad", "The drive itself predicts failure (SMART). Back up the data and replace it.", "خود دیسک هشدار خرابی (SMART) می‌دهد. از اطلاعات بکاپ بگیرید و دیسک را عوض کنید.")
 		}
 	}
@@ -224,7 +228,10 @@ func (d *Disk) apply(s smartJSON) {
 	}
 	d.Cycles = s.PowerCycles
 	if c, m := s.Interface.Current.String, s.Interface.Max.String; c != "" {
-		d.Link, d.LinkMax = "SATA "+c, "SATA "+m
+		d.Link = "SATA " + c
+		if m != "" {
+			d.LinkMax = "SATA " + m
+		}
 	}
 	add := func(name Text, v string, bad bool) { d.Attrs = append(d.Attrs, Attr{name, v, bad}) }
 	life := func(remaining float64) {
@@ -238,7 +245,9 @@ func (d *Disk) apply(s smartJSON) {
 		d.Smart = true
 		life(100 - n.Used)
 		d.WrittenT = round1(float64(n.Written) * 512000 / 1e12)
-		if n.Critical != 0 {
+		if n.Critical == nvmeHot {
+			d.Verdict.add("watch", "The SSD reports a temperature outside its own limits. Let it cool down and check again.", "SSD می‌گوید دمایش از حد مجاز خودش خارج شده است. بگذارید خنک شود و دوباره چک کنید.")
+		} else if n.Critical != 0 {
 			d.Verdict.add("bad", "The SSD controller reports a critical warning (code %d).", "کنترلر SSD هشدار بحرانی ثبت کرده است (کد %d).", n.Critical)
 		}
 		if n.SpareMin > 0 && n.Spare < n.SpareMin {

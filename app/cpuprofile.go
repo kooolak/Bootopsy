@@ -50,6 +50,10 @@ func readLimits(model string) Limits {
 			l.BoostW = w
 		}
 	}
+	// Many laptops set a second, lower limit here; the lower of the two holds.
+	if v, _ := readInt("/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw"); v > 0 && l.SustainW > 0 {
+		l.SustainW = min(l.SustainW, round1(float64(v)/1e6))
+	}
 	for _, z := range glob("/sys/class/thermal/thermal_zone*") {
 		if readStr(z+"/type") != "acpitz" {
 			continue
@@ -157,13 +161,22 @@ func heatVerdict(m Load, l Limits) Verdict {
 // hardwareErrors counts the faults that the processor itself has logged since
 // the start, including ones it corrected so that no test result went wrong.
 func hardwareErrors() int {
-	n := 0
-	for _, l := range strings.Split(run(5*time.Second, "dmesg"), "\n") {
-		if strings.Contains(l, "mce: [Hardware Error]") && strings.Contains(l, "Machine Check") {
-			n++
+	return countHardwareErrors(run(5*time.Second, "dmesg"))
+}
+
+func countHardwareErrors(log string) int {
+	full, short := 0, 0 // a corrected error may leave only the short line
+	for _, l := range strings.Split(log, "\n") {
+		if !strings.Contains(l, "mce: [Hardware Error]") {
+			continue
+		}
+		if strings.Contains(l, "Machine Check") {
+			full++
+		} else if strings.Contains(l, "Machine check events logged") {
+			short++
 		}
 	}
-	return n
+	return max(full, short)
 }
 
 func readFlags(flags string) []string {

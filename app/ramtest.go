@@ -223,7 +223,7 @@ func testRAM(ctx context.Context, j *Job) {
 	gbps := round1(float64(bytes.Load()) / 1e9 / time.Since(t0).Seconds())
 	j.set(func() {
 		mb := int64(n * chunkBytes >> 20)
-		logged := hardwareErrors() - faults
+		logged := max(hardwareErrors()-faults, 0)
 		j.Metrics["patterns"], j.Metrics["passes"], j.Metrics["hardwareErrors"] = len(kinds), passes, logged
 		j.Metrics["errors"], j.Metrics["gbps"] = errs.Load(), gbps
 		j.Metrics["coverage"] = min(100, mb*100/max(installedMB, 1))

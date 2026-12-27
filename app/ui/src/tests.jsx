@@ -56,7 +56,7 @@ export function KeyboardTest() {
     const on = e => {
       if (e.target.matches?.('input,textarea')) return;
       e.preventDefault(); e.stopPropagation();
-      const t = performance.now(), c = e.code || e.key;
+      const t = e.timeStamp, c = e.code || e.key; // when it was pressed, not when a busy machine got to it
       if (c === 'Escape' && !e.repeat) timer = setTimeout(() => { setEsc(true); document.querySelector('.result button')?.focus(); }, 1500);
       if (e.repeat || !c) return;
       // The same key again within 45 ms of its release is a bouncing switch, not a person.
@@ -65,7 +65,7 @@ export function KeyboardTest() {
       setHit(h => ({ ...h, [c]: 1 })); setDown(d => ({ ...d, [c]: 1 }));
     };
     // Print Screen only reports its release on some machines.
-    const off = e => { if (e.target.matches?.('input,textarea')) return; e.preventDefault(); clearTimeout(timer); setHit(h => h[e.code] ? h : { ...h, [e.code || e.key]: 1 }); last.current[e.code] = performance.now(); setDown(d => ({ ...d, [e.code]: 0 })); };
+    const off = e => { if (e.target.matches?.('input,textarea')) return; e.preventDefault(); clearTimeout(timer); setHit(h => h[e.code] ? h : { ...h, [e.code || e.key]: 1 }); last.current[e.code] = e.timeStamp; setDown(d => ({ ...d, [e.code]: 0 })); };
     if (!esc) { addEventListener('keydown', on, true); addEventListener('keyup', off, true); }
     return () => { removeEventListener('keydown', on, true); removeEventListener('keyup', off, true); clearTimeout(timer); };
   }, [esc]);
@@ -105,7 +105,7 @@ export function PointerTest() {
   return <Split>
     <Section title={pct === 100 ? T('The whole area is covered', 'همه ناحیه‌ها پر شد') : T(`${pct}% of the area covered`, `${L(pct + '%')} از صفحه پر شده`)}>
       <p>{T('Move the pointer over every square, then try both clicks and two-finger scrolling.', 'نشانگر را روی همه خانه‌ها ببرید، بعد هر دو کلیک و اسکرول دوانگشتی را امتحان کنید.')}</p>
-      <div class="pad" onPointerMove={move} onPointerDown={e => { move(e); on(['left', 'middle', 'right'][e.button]); }} onWheel={() => on('scroll')} style={{ gridTemplateColumns: `repeat(${GX},1fr)` }}>{[...cells].map(c => <i class={c ? 'on' : ''} />)}</div>
+      <div class="pad" onPointerMove={move} onPointerDown={e => { move(e); if (e.pointerType !== 'touch') on(['left', 'middle', 'right'][e.button]); }} onWheel={() => on('scroll')} style={{ gridTemplateColumns: `repeat(${GX},1fr)` }}>{[...cells].map(c => <i class={c ? 'on' : ''} />)}</div>
       <ul class="checks">{checks.map(([k, t]) => <li class={b[k] ? 'on' : ''}><Icon s={b[k] ? 'ok' : 'unknown'} />{t}</li>)}</ul>
     </Section>
     <Result id="pointer" ready={pct > 50 && b.left} ok={T('Works well', 'درست کار می‌کند')} bad={T('Has a problem', 'مشکل دارد')} okText={TT('Movement, clicks and scrolling work.', 'حرکت، کلیک و اسکرول درست کار می‌کند.')} badText={TT('The touchpad or mouse does not work properly.', 'تاچ‌پد یا موس درست کار نمی‌کند.')} />
@@ -126,7 +126,7 @@ export function SoundTest() {
     <Section title={T('Play sound from each speaker', 'پخش صدا از هر اسپیکر')}>
       {a && !a.out.length ? <p class="warn">{T('No sound card was detected. Check this machine\'s speakers in Windows.', 'کارت صدایی شناسایی نشد. اسپیکر این دستگاه را در ویندوز امتحان کنید.')}</p> : <>
         <p>{T('Each side should come only from the speaker on that side. The low-to-high sweep brings out buzzing and rattling.', 'هر سمت باید فقط از اسپیکر همان سمت شنیده شود. صدای بم تا زیر، خش‌خش و لرزش اسپیکر را مشخص می‌کند.')}</p>
-        <div class="speakers" dir="ltr">{[['left', T('Left', 'چپ')], ['sweep', T('Low to high, both sides', 'بم تا زیر، هر دو سمت')], ['right', T('Right', 'راست')]].map(([k, t]) => <button disabled={!!on || !out} class={(on === k ? 'playing ' : '') + (heard[k] ? 'heard' : '')} onClick={() => play(k)}><Speaker on={on === k} wide={k === 'sweep'} /><span dir="rtl">{t}</span></button>)}</div>
+        <div class="speakers" dir="ltr">{[['left', T('Left', 'چپ')], ['sweep', T('Low to high, both sides', 'بم تا زیر، هر دو سمت')], ['right', T('Right', 'راست')]].map(([k, t]) => <button disabled={!!on || !out} class={(on === k ? 'playing ' : '') + (heard[k] ? 'heard' : '')} onClick={() => play(k)}><Speaker on={on === k} wide={k === 'sweep'} /><span dir="auto">{t}</span></button>)}</div>
         <Pick label={T('Sound output', 'خروجی صدا')} list={a?.out ?? []} value={out} set={setOut} />{err && <p class="warn">{err}</p>}</>}
     </Section>
     <Result id="sound" ready={heard.left && heard.right} ok={T('Both speakers are fine', 'هر دو اسپیکر سالم است')} bad={T('Sound has a problem', 'صدا مشکل دارد')} okText={TT('Both speakers sound clean.', 'هر دو اسپیکر صدای صاف دارند.')} badText={TT('A speaker is silent or distorted.', 'اسپیکر صدا ندارد یا خش دارد.')} />
@@ -189,7 +189,7 @@ export function NetworkTest() {
       <button onClick={scan} disabled={busy}>{T('Search again', 'جستجوی دوباره')}</button>
     </Section>}
     {lan.length > 0 && <Section title={lan.some(n => n.link) ? T('Network cable connected', 'کابل شبکه وصل است') : T('Try the network port', 'پورت شبکه را امتحان کنید')}>
-      {lan.map(n => <p>{n.link ? <>{T(<>Link speed {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>, <>سرعت لینک {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>)}{n.speed > 0 && n.speed < 1000 ? T('. That is below gigabit; check the cable or port.', '. کمتر از گیگابیت است؛ کابل یا پورت را چک کنید.') : ''}</> : T('Plug in a network cable to see the link speed.', 'کابل شبکه را وصل کنید تا سرعت لینک نشان داده شود.')}</p>)}
+      {lan.map(n => <p>{n.link ? n.speed <= 0 ? T('Connected.', 'وصل است.') : <>{T(<>Link speed {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>, <>سرعت لینک {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>)}{n.speed < 1000 ? T('. That is below gigabit; check the cable or port.', '. کمتر از گیگابیت است؛ کابل یا پورت را چک کنید.') : ''}</> : T('Plug in a network cable to see the link speed.', 'کابل شبکه را وصل کنید تا سرعت لینک نشان داده شود.')}</p>)}
     </Section>}
     {!nics.length && <Section title={T('No network card was found', 'کارت شبکه‌ای پیدا نشد')}><p class="warn">{T('This machine\'s network card was not detected. Try it in Windows too.', 'کارت شبکه این دستگاه شناسایی نشد. در ویندوز هم امتحان کنید.')}</p></Section>}
     <Result id="network" ready ok={T('Network is fine', 'شبکه سالم است')} bad={T('Network has a problem', 'شبکه مشکل دارد')} okText={join([w?.count ? TT('Wi-Fi works.', 'وای‌فای کار می‌کند.') : '', lan.some(n => n.link) ? TT('The network port works.', 'پورت شبکه کار می‌کند.') : ''].filter(Boolean)) || TT('Network confirmed.', 'شبکه تأیید شد.')} badText={TT('Wi-Fi or the network port has a problem.', 'وای‌فای یا پورت شبکه مشکل دارد.')} />
@@ -204,8 +204,9 @@ export function PortsTest() {
   const l = live.value, usb = l?.usb ?? [], [seen, setSeen] = useState({}), base = useRef(null), ac = useRef({});
   if (!base.current && l) base.current = new Set(usb.map(u => u.port));
   if (l) ac.current[l.ac] = 1;
-  useEffect(() => { const add = usb.filter(u => !seen[u.port]); if (add.length) setSeen(s => ({ ...s, ...Object.fromEntries(add.map(u => [u.port, u])) })); }, [usb.map(u => u.port).join()]);
-  useEffect(() => { const t = setInterval(() => loadInventory(true), 5000); return () => clearInterval(t); }, []);
+  useEffect(() => { const add = usb.filter(u => seen[u.port]?.name !== u.name || seen[u.port].mbps !== u.mbps); if (add.length) setSeen(s => ({ ...s, ...Object.fromEntries(add.map(u => [u.port, u])) })); }, [usb.map(u => u.port + u.name + u.mbps).join()]);
+  // Looks for new monitors; waits for each answer, as some drives reply slowly.
+  useEffect(() => { let t, on = true; const look = async () => { await loadInventory(true).catch(() => {}); if (on) t = setTimeout(look, 5000); }; t = setTimeout(look, 5000); return () => { on = false; clearTimeout(t); }; }, []);
   const speed = m => +m >= 10000 ? '10 Gbps+' : +m >= 5000 ? 'USB 3, 5 Gbps' : +m >= 480 ? 'USB 2' : 'USB 1';
   const now = new Set(usb.map(u => u.port)), fresh = Object.values(seen).filter(u => base.current && !base.current.has(u.port)), ext = inv.value.displays.filter(d => !d.internal);
   return <Split>

@@ -106,3 +106,51 @@ func TestSampleNeverRepeats(t *testing.T) {
 		}
 	}
 }
+
+func TestHotSSDIsNotCalledFaulty(t *testing.T) {
+	for critical, want := range map[string]string{"2": "watch", "3": "bad", "8": "bad"} {
+		var s smartJSON
+		if err := json.Unmarshal([]byte(`{"smart_status":{"passed":false},"nvme_smart_health_information_log":{"critical_warning":`+critical+`,"available_spare":100,"available_spare_threshold":10}}`), &s); err != nil {
+			t.Fatal(err)
+		}
+		d := Disk{Kind: "nvme", Verdict: Verdict{Level: "unknown"}}
+		if d.apply(s); d.Verdict.Level != want {
+			t.Errorf("critical warning %s: got %s, want %s", critical, d.Verdict.Level, want)
+		}
+	}
+}
+
+func TestCountHardwareErrors(t *testing.T) {
+	const h = "[   12.3] mce: [Hardware Error]: "
+	for log, want := range map[string]int{
+		"": 0,
+		h + "CPU 0: Machine Check: 0 Bank 5: be00\n" + h + "TSC 0\n": 1,
+		h + "Machine check events logged\n":                          1,
+		h + "Machine check events logged\n" + h + "CPU 1: Machine Check: 0 Bank 2: 9c00\n" + h + "CPU 2: Machine Check: 0 Bank 2: 9c00\n": 2,
+	} {
+		if got := countHardwareErrors(log); got != want {
+			t.Errorf("%q: got %d, want %d", log, got, want)
+		}
+	}
+}
+
+func TestReadPointers(t *testing.T) {
+	dev := func(name, prop, abs string) string {
+		return "I: Bus=0018\nN: Name=\"" + name + "\"\nB: PROP=" + prop + "\nB: EV=1b\nB: ABS=" + abs + "\n\n"
+	}
+	for _, c := range []struct {
+		list        string
+		screen, pad bool
+	}{
+		{dev("ELAN2514:00 04F3:2AF8", "2", "260800000000003"), true, false},
+		{dev("ELAN2514:00 04F3:2AF8 Stylus", "2", "d000003"), false, false},
+		{dev("SYNA2B52:00 06CB:CEEC", "5", "2e0800000000003"), false, true},
+		{dev("AlpsPS/2 ALPS GlidePoint", "1", "1000003"), false, true},
+		{"I: Bus=0011\nN: Name=\"TPPS/2 Elan TrackPoint\"\nB: PROP=21\nB: EV=7\nB: REL=3\n\n", false, false},
+		{dev("QEMU USB Tablet", "0", "3"), false, false},
+	} {
+		if screen, pad := readPointers(c.list); screen != c.screen || pad != c.pad {
+			t.Errorf("%q: got screen %v, pad %v", c.list, screen, pad)
+		}
+	}
+}

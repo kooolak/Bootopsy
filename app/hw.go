@@ -149,7 +149,8 @@ func (v *Verdict) merge(o Verdict) {
 func dmi(f string) string {
 	s := readStr("/sys/class/dmi/id/" + f)
 	switch strings.ToLower(s) {
-	case "to be filled by o.e.m.", "default string", "system serial number", "system product name", "system manufacturer", "none", "not specified", "o.e.m.", "0":
+	case "to be filled by o.e.m.", "default string", "system serial number", "system product name", "system manufacturer", "none", "not specified", "o.e.m.", "0",
+		"to be filled by o.e.m", "not applicable", "n/a", "invalid", "unknown", "123456789", "0123456789", "system sku", "sku":
 		return ""
 	}
 	return s
@@ -382,7 +383,10 @@ func readGPUs() []GPU {
 		if i := strings.Index(name, "["); i >= 0 && strings.HasSuffix(name, "]") {
 			name = strings.Trim(name[i:], "[]")
 		}
-		out = append(out, GPU{Name: vendor + " " + name, Driver: linkBase("/sys/bus/pci/devices/0000:" + slot + "/driver")})
+		if strings.Count(slot, ":") == 1 {
+			slot = "0000:" + slot // lspci leaves out the usual domain
+		}
+		out = append(out, GPU{Name: vendor + " " + name, Driver: linkBase("/sys/bus/pci/devices/" + slot + "/driver")})
 	}
 	return out
 }
@@ -516,14 +520,35 @@ func readAudio() []string {
 	return out
 }
 
+// readPointers finds touchscreens and touchpads by what the kernel says they can
+// do, because many are named only by a code such as "ELAN2514:00 04F3:2AF8".
+func readPointers(list string) (screen, pad bool) {
+	low := strings.ToLower(list)
+	screen = strings.Contains(low, "touchscreen") || strings.Contains(low, "touch screen")
+	pad = strings.Contains(low, "touchpad") || strings.Contains(low, "trackpad")
+	for _, dev := range strings.Split(list, "\n\n") {
+		bits := map[string]uint64{}
+		for _, l := range strings.Split(dev, "\n") {
+			if k, v, ok := strings.Cut(strings.TrimPrefix(l, "B: "), "="); ok && strings.HasPrefix(l, "B: ") {
+				if f := strings.Fields(v); len(f) > 0 { // the last word holds the lowest 64 bits
+					bits[k], _ = strconv.ParseUint(f[len(f)-1], 16, 64)
+				}
+			}
+		}
+		const pointer, direct, absX, multiX = 1 << 0, 1 << 1, 1 << 0, 1 << 53
+		screen = screen || bits["PROP"]&direct != 0 && bits["ABS"]&multiX != 0
+		pad = pad || bits["PROP"]&pointer != 0 && bits["ABS"]&absX != 0
+	}
+	return
+}
+
 func readInventory() Inventory {
 	in := readStr("/proc/bus/input/devices")
-	low := strings.ToLower(in)
+	touch, pad := readPointers(in)
 	inv := Inventory{System: readSystem(), CPU: readCPU(), Memory: readMemory(), Disks: readDisks(), Batteries: readBatteries(),
 		GPUs: readGPUs(), Displays: readDisplays(), NICs: readNICs(), Cameras: readCameras(), Audio: readAudio(), Codecs: readCodecs(),
 		Bluetooth: len(glob("/sys/class/bluetooth/hci*")) > 0,
-		Touch:     strings.Contains(low, "touchscreen") || strings.Contains(low, "touch screen"),
-		Touchpad:  strings.Contains(low, "touchpad") || strings.Contains(low, "trackpad")}
+		Touch:     touch, Touchpad: pad}
 	if len(inv.Batteries) > 0 {
 		inv.System.Laptop = true
 	}
@@ -644,7 +669,19 @@ func readMHz() float64 {
 	return math.Round(sum / n)
 }
 
+// raisePorts switches the wired ports on, because a port that is off reports no
+// cable. It gets no address and sends nothing of its own.
+func raisePorts(nics []NIC, raised map[string]bool) {
+	for _, n := range nics {
+		if n.Kind == "ethernet" && !raised[n.MAC+n.Name] {
+			raised[n.MAC+n.Name] = true
+			run(3*time.Second, "ip", "link", "set", n.Name, "up")
+		}
+	}
+}
+
 func pollLive() {
+	raised := map[string]bool{}
 	idle0, tot0 := cpuTimes()
 	e0, haveE := readInt(rapl + "/energy_uj")
 	t0 := time.Now()
@@ -669,6 +706,7 @@ func pollLive() {
 		l.MemMB = meminfo("MemTotal") / 1024
 		l.MemUsedMB = l.MemMB - meminfo("MemAvailable")/1024
 		l.AC, l.Batteries, l.NICs, l.USB = acOnline(), readBatteries(), readNICs(), readUSB()
+		raisePorts(l.NICs, raised)
 		l.MicLevel = micLevel()
 		l.Clock = time.Now().Format("2006-01-02T15:04:05")
 		liveMu.Lock()

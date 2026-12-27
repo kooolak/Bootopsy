@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand"
 	"os"
@@ -65,7 +66,10 @@ func testDisk(ctx context.Context, j *Job) {
 	for t0 := time.Now(); time.Since(t0) < per && ctx.Err() == nil; {
 		s := time.Now()
 		if _, err := f.ReadAt(small, rand.Int63n(size/4096)*4096); err != nil {
-			ioErrs++
+			// A drive that has gone away fails instantly, thousands of times a second.
+			if ioErrs++; ioErrs >= 20 {
+				break
+			}
 		}
 		lat = append(lat, float64(time.Since(s).Microseconds()))
 	}
@@ -254,9 +258,11 @@ func testBattery(ctx context.Context, j *Job) {
 		}
 		return nil
 	}
+	var b0 *Battery
 	for wait := 0; ; wait++ {
 		b := pick()
 		if b != nil && !acOnline() && b.Status != "Charging" {
+			b0 = b
 			break
 		}
 		if wait > 120 {
@@ -269,13 +275,18 @@ func testBattery(ctx context.Context, j *Job) {
 			return
 		}
 	}
+	if b0.Charge < 15 {
+		j.set(func() {
+			j.Verdict.add("unknown", "The battery is at only %.0f%%. Charge it to at least 15%% first, or the machine may turn off during the test.", "شارژ باتری فقط %.0f%% است. اول آن را دست‌کم تا 15%% شارژ کنید، وگرنه ممکن است دستگاه وسط تست خاموش شود.", b0.Charge)
+		})
+		return
+	}
 	// A steady load so that results of different machines can be compared.
-	c := exec.CommandContext(ctx, "stress-ng", "--cpu", "0", "--cpu-load", "40", "--timeout", dur.String())
+	c := exec.CommandContext(ctx, "stress-ng", "--cpu", "0", "--cpu-load", "40", "--timeout", fmt.Sprintf("%ds", int(dur.Seconds())))
 	c.WaitDelay = time.Second
 	if c.Start() == nil {
 		defer func() { c.Process.Signal(syscall.SIGINT); c.Wait() }()
 	}
-	b0 := pick()
 	t0 := time.Now()
 	var watts []float64
 	minV, drop, last := 99.0, 0.0, b0.Charge
@@ -326,6 +337,8 @@ func testBattery(ctx context.Context, j *Job) {
 		switch {
 		case drop >= 5:
 			j.Verdict.add("bad", "The charge suddenly dropped by %.0f%%; the battery cells are failing.", "درصد شارژ یک‌باره %.0f%% افت کرد؛ سلول‌های باتری خراب شده‌اند.", drop)
+		case avg <= 0 && len(readBatteries()) > 1:
+			j.Verdict.add("unknown", "This machine ran on its other battery during the test. Run the test again when that one is empty.", "دستگاه هنگام تست از باتری دیگرش استفاده کرد. وقتی آن یکی خالی شد، تست را تکرار کنید.")
 		case avg <= 0:
 			j.Verdict.add("unknown", "This machine does not report battery power use.", "این دستگاه مصرف باتری را گزارش نمی‌کند.")
 		default:

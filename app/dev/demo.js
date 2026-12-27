@@ -11,5 +11,5 @@ module.exports = async page => {
   await page.route('**/api/live', async r => { const j = await (await r.fetch()).json(); j.jobs = jobs; j.live.ac = true; j.live.clock = '2026-12-27T10:42:00'; await r.fulfill({ json: j }); });
   const T = (en, fa) => ({ en, fa }), ok = (en, fa) => ({ result: 'ok', text: T(en, fa) });
   const manual = { display: ok('No dead pixels or stains.', 'پیکسل سوخته یا لکه ندارد.'), keyboard: ok('All 77 keys work.', 'هر 77 کلید کار می‌کند.'), pointer: ok('The pointer reaches the whole pad.', 'همه سطح تاچ‌پد کار می‌کند.'), sound: ok('Left and right are clear.', 'چپ و راست صدای واضح دارند.'), mic: ok('The recording was clear.', 'صدای ضبط‌شده واضح بود.'), camera: ok('The picture is clear.', 'تصویر واضح است.'), network: ok('Wi-Fi found 9 networks.', 'وای‌فای 9 شبکه پیدا کرد.'), ports: ok('3 of 3 ports work.', 'هر 3 پورت کار می‌کند.') };
-  await page.addInitScript(m => { sessionStorage.manual = JSON.stringify(m); sessionStorage.form = JSON.stringify({ tag: 'IT-0142', tech: 'A. Tester', note: '' }); }, manual);
+  await page.addInitScript(m => { localStorage.manual = JSON.stringify(m); localStorage.form = JSON.stringify({ tag: 'IT-0142', tech: 'A. Tester', note: '' }); }, manual);
 };

@@ -38,14 +38,14 @@ export function Machine({ parts, bare }) {
     ['keyboard', P(36, 98, zKeys + 12), 'l', 206, ''],
     ['sound', P(W - 10, 40, zKeys + 8), 'r', 232, ''],
     ['pointer', P(150, D - 24, zKeys + 10), 'l', 286, ''],
-    ['cpu', P(182, 78, zBoard + 16), 'r', 404, live.value?.cpuTemp ? L(Math.round(live.value.cpuTemp) + ' °C') : L(i.cpu.cores + (i.cpu.cores === 1 ? ' core' : ' cores'))],
+    ['cpu', P(182, 78, zBoard + 16), 'r', 404, live.value?.cpuTemp ? L(Math.round(live.value.cpuTemp) + ' °C') : T(`${i.cpu.cores} ${i.cpu.cores === 1 ? 'core' : 'cores'}`, `${L(i.cpu.cores)} هسته`)],
     ['ram', P(42, 120, zBoard + 14), 'l', 440, mb(i.memory.totalMB)],
-    ['disk', P(262, 150, zBoard + 14), 'r', 484, disks.length ? disks.map(d => gb(d.bytes)).join(' + ') : ''],
+    ['disk', P(262, 150, zBoard + 14), 'r', 484, disks.length > 2 ? T(`${disks.length} drives`, `${L(disks.length)} دیسک`) : disks.map(d => gb(d.bytes)).join(' + ')],
     ['network', P(272, 40, zBoard + 12), 'r', 330, i.nics.some(n => n.kind === 'wifi') ? T('Wi-Fi', 'وای‌فای') + (i.nics.some(n => n.kind === 'ethernet') ? T(' and wired', ' و کابلی') : '') : i.nics.length ? T('Wired', 'کابلی') : T('Not detected', 'شناسایی نشد')],
     ['ports', P(12, D - 28, zBoard + 12), 'l', 368, ''],
     ['battery', P(30, 150, zBat + 18), 'l', 560, bat?.health != null ? L(Math.round(bat.health) + '%') + T(' of original', ' روز اول') : ''],
   ];
-  return <svg class="machine" viewBox={bare ? '185 10 460 590' : '0 0 830 612'} role="group" aria-label={T('Map of the machine\'s parts', 'نقشه قطعات دستگاه')}>
+  return <svg class="machine" viewBox={bare ? '185 10 460 590' : '-42 0 922 612'} role="group" aria-label={T('Map of the machine\'s parts', 'نقشه قطعات دستگاه')}>
     <g class="guides">{[[0, D], [W, D], [W, 0]].map(([x, y]) => { const a = P(x, y, laptop ? zBat : zBoard), b = P(x, y, zScreen); return <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />; })}</g>
     {laptop && <g class="layer l0">
       <Box x={0} y={0} w={W} d={D} z={zBat} h={8} c="plate" />

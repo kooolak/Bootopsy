@@ -77,7 +77,7 @@ On Ubuntu 24.04 with Go 1.24 or newer, Node.js 20 or newer, and about 15 GB free
 
 ```sh
 sudo apt install debootstrap squashfs-tools xorriso mtools dosfstools grub-common grub-pc-bin grub-efi-amd64-bin rsync binutils unzip curl
-sudo ./build.sh        # writes work/bootopsy-1.2.iso
+sudo ./build.sh        # writes work/bootopsy-1.2.1.iso
 ```
 
 To work on the app without the hardware, run it against a made-up laptop and open <http://127.0.0.1:8080>:

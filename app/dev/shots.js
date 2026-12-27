@@ -7,7 +7,7 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright');
     const [name, size] = p.split('@'), [w, h] = (size || '1366x768').split('x').map(Number);
     const c = await b.newContext({ viewport: { width: w, height: h } }), t = await c.newPage();
     t.on('pageerror', e => console.log(name, 'ERROR', e.message));
-    await t.addInitScript(l => { sessionStorage.lang = JSON.stringify(l); }, lang);
+    await t.addInitScript(l => { localStorage.lang = JSON.stringify(l); }, lang);
     await t.goto('http://127.0.0.1:8099/'); await t.waitForSelector('.nav', { timeout: 6000 });
     const i = ['home', 'battery', 'cpu', 'ram', 'disk', 'display', 'keyboard', 'pointer', 'sound', 'mic', 'camera', 'network', 'ports', 'report'].indexOf(name);
     await t.locator('.nav').nth(i).click(); await t.waitForTimeout(3200);

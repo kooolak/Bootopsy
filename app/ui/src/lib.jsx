@@ -6,7 +6,8 @@ export const jobs = signal({});
 export const version = signal('');
 export const route = signal('home');
 export const guided = signal(false); // walking through the hands-on tests in order
-const stored = (k, d) => { try { return JSON.parse(sessionStorage[k]) ?? d; } catch { return d; } };
+// Kept outside the page, so that results survive if the browser is ever restarted.
+const stored = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
 export const manual = signal(stored('manual', {}));
 // The interface is English first; Persian is one button away.
 export const lang = signal(stored('lang', 'en'));
@@ -14,11 +15,11 @@ export const T = (en, fa) => lang.value === 'fa' ? fa : en;
 export const TT = (en, fa) => ({ en, fa }); // kept in both languages, for results
 export const tx = t => t[lang.value];
 const words = f => new Proxy({}, { get: (_, k) => f()[k] });
-const setLang = v => { sessionStorage.lang = JSON.stringify(v); document.documentElement.lang = v; document.documentElement.dir = v === 'fa' ? 'rtl' : 'ltr'; };
+const setLang = v => { localStorage.lang = JSON.stringify(v); document.documentElement.lang = v; document.documentElement.dir = v === 'fa' ? 'rtl' : 'ltr'; };
 lang.subscribe(setLang); setLang(lang.value);
 export const form = signal(stored('form', { tag: '', tech: '', note: '' }));
-manual.subscribe(v => { sessionStorage.manual = JSON.stringify(v); });
-form.subscribe(v => { sessionStorage.form = JSON.stringify(v); });
+manual.subscribe(v => { localStorage.manual = JSON.stringify(v); });
+form.subscribe(v => { localStorage.form = JSON.stringify(v); });
 
 export const api = async (path, body) => {
   const r = await fetch('/api/' + path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) });
@@ -38,7 +39,7 @@ export async function poll() {
 }
 
 // Keeps "16 GB" and model names in reading order inside Persian text.
-export const L = s => '\u2066' + s + '\u2069';
+export const L = s => s == null || s === '' ? '' : '\u2066' + s + '\u2069';
 export const gb = b => b >= 1e12 ? L((b / 1e12).toFixed(b % 1e12 < 5e10 ? 0 : 1) + ' TB') : L(Math.round(b / 1e9) + ' GB');
 export const mb = m => L((m % 1024 === 0 ? m / 1024 : (m / 1024).toFixed(1)) + ' GB');
 export const ghz = m => L((m / 1000).toFixed(1) + ' GHz');
@@ -67,15 +68,17 @@ const byDrive = (reasons, drives) => [...new Set(reasons.map(r => r.disk))].map(
   return { level: mine[0].level, both, get text() { return tx(both); } };
 });
 
+export const NO_BATTERY = TT('No battery was detected in this laptop. It is missing, disconnected or dead.', 'باتری در این لپ‌تاپ شناسایی نشد. باتری نیست، وصل نیست یا کاملاً خراب است.');
+
 export const parts = computed(() => {
   const i = inv.value;
   if (!i) return [];
   const js = jobs.value, m = manual.value, bats = live.value?.batteries ?? i.batteries;
-  const has = { battery: i.batteries.length, camera: i.cameras.length || i.system.laptop, sound: true, mic: true };
+  const has = { battery: bats.length || i.system.laptop, camera: i.cameras.length || i.system.laptop, sound: true, mic: true };
   return ['battery', 'cpu', 'ram', 'disk', ...HANDS].filter(k => has[k] ?? true).map(id => {
     let level = 'unknown', reasons = [], busy = '';
     const take = (v, name) => { if (RANK[v.level] > RANK[level]) level = v.level; reasons.push(...v.reasons.map(both => ({ level: v.level, disk: name, both, get text() { return tx(both); } }))); };
-    if (id === 'battery') bats.forEach(b => take(b.verdict));
+    if (id === 'battery') { bats.forEach(b => take(b.verdict)); if (!bats.length) take({ level: 'watch', reasons: [NO_BATTERY] }); }
     if (id === 'disk') disksOf(i).forEach(d => take(d.verdict, d.name));
     for (const k of jobsOf[id]?.(i) ?? []) {
       const j = js[k];
@@ -123,3 +126,9 @@ export function nextHand(from) {
   const next = ids.slice(ids.indexOf(from) + 1)[0];
   if (next) route.value = next; else { guided.value = false; route.value = 'report'; }
 }
+
+// The browser's own shortcuts would open a window over the app or close it.
+export const guardKeys = w => w.addEventListener('keydown', e => {
+  const typing = e.target.matches?.('input,textarea') && e.ctrlKey && !e.altKey && /^Key[ACVXZ]$/.test(e.code);
+  if (!typing && (e.ctrlKey || e.altKey || e.metaKey || /^(F\d+|Browser.*)$/.test(e.code))) e.preventDefault();
+}, true);

@@ -1,7 +1,7 @@
 // Author: Koolak
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { inv, live, jobs, parts, overall, route, guided, activeJob, startAll, stop, api, loadInventory, poll, L, clock, WORD, NAMES, HANDS, T, tx, lang } from './lib.jsx';
+import { inv, live, jobs, parts, overall, route, guided, activeJob, guardKeys, startAll, stop, api, loadInventory, poll, L, clock, WORD, NAMES, HANDS, T, tx, lang } from './lib.jsx';
 import { useStore } from './signal.js';
 import { Icon, Logo } from './ui.jsx';
 import { Machine } from './machine.jsx';
@@ -65,7 +65,7 @@ function App() {
     loadInventory(); let on = true;
     (async () => { while (on) { await poll(); await new Promise(r => setTimeout(r, 1000)); } })();
     const t = setInterval(() => { if (!inv.value) loadInventory(); }, 2000);
-    addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('contextmenu', e => e.preventDefault()); guardKeys(window);
     return () => { on = false; clearInterval(t); };
   }, []);
   useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [route.value]);

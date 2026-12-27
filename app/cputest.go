@@ -185,7 +185,7 @@ func testCPU(ctx context.Context, j *Job) {
 		return sum
 	}
 	throttled := getLive().Throttle - hbase
-	logged := hardwareErrors() - faults
+	logged := max(hardwareErrors()-faults, 0)
 	load := Load{MaxTemp: maxTemp, MHz: math.Round(settled(heatMHz)), Watt: round1(settled(heatWatt)), Battery: battery}
 	j.set(func() {
 		j.Metrics["cores"], j.Metrics["maxTemp"], j.Metrics["maxWatt"] = n, maxTemp, watt

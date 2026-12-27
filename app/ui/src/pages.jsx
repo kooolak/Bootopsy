@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { inv, live, jobs, parts, overall, form, start, stop, api, L, gb, mb, ghz, clock, nf, WORD, disksOf, version, T, tx } from './lib.jsx';
+import { inv, live, jobs, parts, overall, form, start, stop, api, L, gb, mb, ghz, clock, nf, WORD, disksOf, guardKeys, version, T, tx } from './lib.jsx';
 import { Icon, Section, Specs, Split } from './ui.jsx';
 import { reportHTML, reportData, reportRow } from './report.jsx';
 
@@ -29,6 +29,7 @@ function Line({ data, unit, max, min = 0, label, warn }) {
 export function BatteryPage() {
   const bats = live.value?.batteries ?? inv.value.batteries;
   const status = { Charging: T('Charging', 'در حال شارژ'), Discharging: T('Discharging', 'در حال مصرف'), Full: T('Full', 'پر'), 'Not charging': T('Plugged in, not charging', 'وصل به برق، بدون شارژ'), Unknown: T('Unknown', 'نامشخص') };
+  if (!bats.length) return <Section title={T('No battery was detected', 'باتری شناسایی نشد')}><p>{T('Check that the battery is fitted and its cable is connected. A completely dead battery can also go undetected.', 'چک کنید باتری سر جایش باشد و کابلش وصل باشد. باتری کاملاً خراب هم ممکن است شناسایی نشود.')}</p></Section>;
   return bats.map(b => { const j = jobs.value['battery:' + b.name]; return <Split>
     {bats.length > 1 && <h2 class="unit">{L(b.name)}</h2>}
     <Section title={b.health != null ? <>{T(<>{L(Math.round(b.health) + '%')} of the original capacity is left</>, <>{L(Math.round(b.health) + '%')} از ظرفیت روز اول مانده</>)}</> : T('Battery capacity is not reported', 'ظرفیت باتری گزارش نمی‌شود')}>
@@ -113,7 +114,7 @@ export function ReportPage() {
   return <Split>
     <Section title={T('Handover details', 'مشخصات تحویل')}><div class="fields">
       <label>{T('Asset tag', 'کد اموال')}<input dir="auto" value={f.tag} onInput={set('tag')} /></label><label>{T('Technician', 'نام تکنسین')}<input dir="auto" value={f.tech} onInput={set('tech')} /></label>
-      <label class="wide">{T('Note', 'توضیح')}<input dir="auto" value={f.note} onInput={set('note')} /></label></div></Section>
+      <label class="wide">{T('Note', 'توضیح')}<input dir="auto" value={f.note} onInput={set('note')} /></label></div><p class="muted">{T(<>{L('Alt+Shift')} switches the keyboard between English and Persian.</>, <>{L('Alt+Shift')} زبان کیبورد را بین فارسی و انگلیسی عوض می‌کند.</>)}</p></Section>
     <Section title={T('Save to USB', 'ذخیره روی فلش')}>
       {t && !t.length ? <p>{T(<>No USB stick to save to was found. Connect one formatted as {L('FAT32')} or {L('exFAT')}.</>, <>فلشی برای ذخیره پیدا نشد. یک فلش با فرمت {L('FAT32')} یا {L('exFAT')} وصل کنید.</>)}</p> : <p>{T(<>Saves this machine's report and adds a row to {L('devices.csv')}, a list of every machine tested. It opens in Excel.</>, <>گزارش این دستگاه و یک ردیف در فایل {L('devices.csv')} ذخیره می‌شود. این فایل با اکسل باز می‌شود و فهرست همه دستگاه‌های تست‌شده است.</>)}</p>}
       {t?.length > 1 && <label class="pick">{T('Save to', 'محل ذخیره')}<select value={dev} onChange={e => setDev(e.target.value)}>{t.map(x => <option value={x.dev}>{x.own ? T('This stick', 'همین فلش') : L(x.label || x.dev)} ({L(x.gb + ' GB')})</option>)}</select></label>}
@@ -121,7 +122,7 @@ export function ReportPage() {
         ? T('Shut the machine down before you remove this stick.', 'قبل از جدا کردن این فلش، دستگاه را خاموش کنید.')
         : T('You can remove that stick now.', 'حالا می‌توانید آن فلش را جدا کنید.')}</>}</p>}
     </Section>
-    {view && <div class="preview" role="dialog" aria-label={T('Report preview', 'پیش‌نمایش گزارش')}><button class="primary" autofocus onClick={() => setView(null)}>{T('Close preview', 'بستن پیش‌نمایش')}</button><iframe srcdoc={view} title={T('Report preview', 'پیش‌نمایش گزارش')} /></div>}
+    {view && <div class="preview" role="dialog" aria-label={T('Report preview', 'پیش‌نمایش گزارش')}><button class="primary" autofocus onClick={() => setView(null)}>{T('Close preview', 'بستن پیش‌نمایش')}</button><iframe srcdoc={view} onLoad={e => { const w = e.currentTarget.contentWindow; guardKeys(w); w.addEventListener('keydown', k => { if (k.key === 'Escape') setView(null); }); }} title={T('Report preview', 'پیش‌نمایش گزارش')} /></div>}
     <section class="summary"><h2>{T('Results', 'خلاصه نتیجه')}</h2><table><tbody>{parts.value.map(p => <tr class={p.level}><th>{p.name}</th><td class="st"><Icon s={p.level} />{p.level === p.show ? p.word : WORD[p.level]}</td><td>{p.reasons.map(r => r.text).join(' ')}</td></tr>)}</tbody></table></section>
     <Specs title={T('Machine', 'دستگاه')} rows={[[T('Maker', 'سازنده'), L(s.vendor)], [T('Model', 'مدل'), L(s.product)], [T('Serial number', 'سریال'), L(s.serial || '?')], [T('Motherboard', 'مادربرد'), L(s.board)], [L('BIOS'), L(`${s.bios} (${s.biosDate})`)], [L('TPM'), s.tpm ? L(s.tpm) : T('Not found', 'پیدا نشد')], [L('Secure Boot'), { on: T('On', 'روشن'), off: T('Off', 'خاموش') }[s.secureBoot] ?? (s.uefi ? T('Unknown', 'نامشخص') : T('Started in legacy BIOS mode', 'بوت با BIOS قدیمی'))], [T('Windows licence', 'لایسنس ویندوز'), s.winKeyTail ? T(`In firmware, …-${s.winKeyTail}`, `روی مادربرد هست، ${L('…-' + s.winKeyTail)}`) : T('Not found in firmware', 'روی مادربرد پیدا نشد')], [T('App', 'برنامه'), L(`${APP_NAME} ${version.value}`)], [T('Author', 'نویسنده'), L(APP_AUTHOR)]]} />
   </Split>;

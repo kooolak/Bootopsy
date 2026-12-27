@@ -181,6 +181,10 @@ func scanWifi() Wifi {
 		}
 		run(3*time.Second, "ip", "link", "set", n.Name, "up")
 		out := run(15*time.Second, "iw", "dev", n.Name, "scan")
+		if !strings.Contains(out, "BSS ") { // a card that was only just switched on may still be busy
+			time.Sleep(2 * time.Second)
+			out = run(15*time.Second, "iw", "dev", n.Name, "scan")
+		}
 		for _, l := range strings.Split(out, "\n") {
 			l = strings.TrimSpace(l)
 			if strings.HasPrefix(l, "BSS ") {
