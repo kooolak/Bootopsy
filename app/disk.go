@@ -88,7 +88,7 @@ func bootDisk() string {
 	for _, l := range strings.Split(readStr("/proc/mounts"), "\n") {
 		f := strings.Fields(l)
 		if len(f) > 1 && (f[1] == "/cdrom" || f[1] == "/run/live/medium") && strings.HasPrefix(f[0], "/dev/") {
-			return physicalDisk(f[0])
+			return diskUnder(f[1])
 		}
 	}
 	return ""

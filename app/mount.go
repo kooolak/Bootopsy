@@ -79,15 +79,15 @@ func openStick(dev, fs string) (dir string, done func() error, err error) {
 	}, nil
 }
 
-// physicalDisk follows device-mapper volumes down to the disk they sit on.
-// The name under /dev/mapper may be a plain device node, so the kernel is asked.
-func physicalDisk(dev string) string {
+// diskUnder names the disk that holds a mounted folder. It asks the folder for
+// its device number, because Ventoy's volume has no name under /dev.
+func diskUnder(dir string) string {
 	var st syscall.Stat_t
-	if syscall.Stat(dev, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFBLK {
-		major, minor := st.Rdev>>8&0xfff, st.Rdev&0xff|st.Rdev>>12&0xfff00
-		dev = realPath(fmt.Sprintf("/sys/dev/block/%d:%d", major, minor))
+	if syscall.Stat(dir, &st) != nil {
+		return ""
 	}
-	name := filepath.Base(dev)
+	major, minor := st.Dev>>8&0xfff, st.Dev&0xff|st.Dev>>12&0xfff00
+	name := filepath.Base(realPath(fmt.Sprintf("/sys/dev/block/%d:%d", major, minor)))
 	for strings.HasPrefix(name, "dm-") {
 		s := glob("/sys/block/" + name + "/slaves/*")
 		if len(s) == 0 {
