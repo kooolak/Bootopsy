@@ -1,0 +1,31 @@
+desktop-image: "menu.png"
+title-text: ""
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+terminal-font: "Unifont Regular 16"
++ boot_menu {
+  left = 48
+  top = 150
+  width = 720
+  height = 330
+  item_font = "Unifont Regular 16"
+  selected_item_font = "Unifont Regular 16"
+  item_color = "#CFE0F0"
+  selected_item_color = "#FFD63D"
+  item_height = 30
+  item_padding = 0
+  item_spacing = 10
+  scrollbar = false
+}
++ label {
+  id = "__timeout__"
+  left = 48
+  top = 100%-70
+  width = 700
+  color = "#CFE0F0"
+  font = "Unifont Regular 16"
+  text = "Starting in %d seconds. Press an arrow key to choose."
+}

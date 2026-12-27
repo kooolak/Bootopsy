@@ -1,0 +1,203 @@
+// Command bench is the hardware check app that runs on the bootable stick. It
+// reads the machine's hardware, runs the tests and serves the interface to the
+// full-screen browser on the same machine.
+//
+// Author: Koolak
+//
+// The public name of the app is set in brand.env.
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed all:web
+var web embed.FS
+
+var version = "dev"
+
+var invMu sync.Mutex
+var inventory *Inventory
+var invAt time.Time
+
+func getInventory(fresh bool) Inventory {
+	invMu.Lock()
+	defer invMu.Unlock()
+	if inventory == nil || fresh || time.Since(invAt) > 60*time.Second {
+		i := readInventory()
+		inventory, invAt = &i, time.Now()
+	}
+	return *inventory
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func replyErr(w http.ResponseWriter, err error) {
+	if err != nil {
+		t, ok := err.(Text)
+		if !ok {
+			t = Text{err.Error(), err.Error()}
+		}
+		reply(w, map[string]Text{"error": t})
+		return
+	}
+	reply(w, map[string]bool{"ok": true})
+}
+
+func main() {
+	addr := "127.0.0.1:8080"
+	if a := os.Getenv("BENCH_ADDR"); a != "" {
+		addr = a
+	}
+	go pollLive()
+	if fixture == "" {
+		go unmute()
+	}
+	mux := http.NewServeMux()
+	sub, _ := fs.Sub(web, "web")
+	mux.Handle("GET /", http.FileServerFS(sub))
+	mux.HandleFunc("GET /api/inventory", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, getInventory(r.URL.Query().Has("fresh")))
+	})
+	mux.HandleFunc("GET /api/live", func(w http.ResponseWriter, r *http.Request) {
+		l := getLive()
+		l.MicLevel = micLevel()
+		reply(w, map[string]any{"live": l, "jobs": runner.snapshot(), "version": version})
+	})
+	post := func(path string, h func(w http.ResponseWriter, dec *json.Decoder)) {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) { h(w, json.NewDecoder(r.Body)) })
+	}
+	post("/api/start", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q []struct{ Kind, Target, Mode string }
+		if err := dec.Decode(&q); err != nil {
+			replyErr(w, err)
+			return
+		}
+		known := map[string]bool{}
+		inv := getInventory(false)
+		for _, d := range inv.Disks {
+			known["disk:"+d.Name], known["smart:"+d.Name] = true, true
+		}
+		for _, b := range inv.Batteries {
+			known["battery:"+b.Name] = true
+		}
+		known["cpu:"], known["ram:"] = true, true
+		for _, j := range q {
+			if known[j.Kind+":"+j.Target] {
+				runner.add(j.Kind, j.Target, j.Mode)
+			}
+		}
+		replyErr(w, nil)
+	})
+	post("/api/stop", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct{ Key string }
+		dec.Decode(&q)
+		runner.stop(q.Key)
+		replyErr(w, nil)
+	})
+	mux.HandleFunc("GET /api/audio", func(w http.ResponseWriter, r *http.Request) {
+		if fixture == "" {
+			unmute()
+		}
+		reply(w, map[string]any{"out": pcms("aplay"), "in": pcms("arecord")})
+	})
+	post("/api/tone", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct{ Dev, Side string }
+		dec.Decode(&q)
+		replyErr(w, play(q.Dev, tone(q.Side)))
+	})
+	post("/api/mic", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct{ In, Out string }
+		dec.Decode(&q)
+		peak, err := recordAndPlay(q.In, q.Out, 4)
+		if err != nil && peak == 0 {
+			replyErr(w, err)
+			return
+		}
+		reply(w, map[string]any{"peak": peak})
+	})
+	mux.HandleFunc("GET /api/wifi", func(w http.ResponseWriter, r *http.Request) { reply(w, scanWifi()) })
+	mux.HandleFunc("GET /api/targets", func(w http.ResponseWriter, r *http.Request) { reply(w, saveTargets()) })
+	post("/api/save", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct {
+			Dev, HTML string
+			Data      json.RawMessage
+			Row       []string
+		}
+		if err := dec.Decode(&q); err != nil {
+			replyErr(w, err)
+			return
+		}
+		path, err := saveReport(q.Dev, q.HTML, q.Data, q.Row)
+		if err != nil {
+			replyErr(w, err)
+			return
+		}
+		reply(w, map[string]string{"path": path})
+	})
+	post("/api/power", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct{ Action string }
+		dec.Decode(&q)
+		arg := map[string]string{"off": "poweroff", "reboot": "reboot", "firmware": "reboot"}[q.Action]
+		if arg == "" || fixture != "" {
+			replyErr(w, nil)
+			return
+		}
+		args := []string{arg}
+		if q.Action == "firmware" {
+			args = append(args, "--firmware-setup")
+		}
+		replyErr(w, exec.Command("systemctl", args...).Start())
+	})
+	log.Fatal(http.ListenAndServe(addr, http.MaxBytesHandler(mux, 16<<20)))
+}
+
+type Wifi struct {
+	Count int     `json:"count"`
+	Best  float64 `json:"best"` // dBm
+	Error Text    `json:"error"`
+	Has5G bool    `json:"has5g"`
+}
+
+// scanWifi proves that the radio and its antenna work without joining a network.
+func scanWifi() Wifi {
+	r := Wifi{Best: -100}
+	run(3*time.Second, "rfkill", "unblock", "wifi")
+	for _, n := range readNICs() {
+		if n.Kind != "wifi" {
+			continue
+		}
+		run(3*time.Second, "ip", "link", "set", n.Name, "up")
+		out := run(15*time.Second, "iw", "dev", n.Name, "scan")
+		for _, l := range strings.Split(out, "\n") {
+			l = strings.TrimSpace(l)
+			if strings.HasPrefix(l, "BSS ") {
+				r.Count++
+			}
+			var v float64
+			if strings.HasPrefix(l, "signal:") {
+				json.Unmarshal([]byte(strings.Fields(l)[1]), &v)
+				r.Best = max(r.Best, v)
+			}
+			if strings.HasPrefix(l, "freq: 5") || strings.HasPrefix(l, "freq: 6") {
+				r.Has5G = true
+			}
+		}
+	}
+	if r.Count == 0 {
+		r.Error = Text{"No networks were found. Check the Wi-Fi switch and the card's antenna.", "هیچ شبکه‌ای پیدا نشد. کلید یا دکمه وای‌فای دستگاه و آنتن کارت را چک کنید."}
+	}
+	return r
+}

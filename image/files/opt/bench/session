@@ -1,0 +1,14 @@
+#!/bin/bash
+# Runs the full-screen interface; starts it again if it is ever closed.
+xset s off -dpms
+until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 0.2; done
+# Drawn without the graphics card, so a faulty card or driver cannot garble it.
+while :; do
+  size=$(xrandr 2>/dev/null | sed -n 's/.*current \([0-9]*\) x \([0-9]*\),.*/\1,\2/p')
+  /opt/chromium/chrome --app=http://127.0.0.1:8080/ --kiosk --window-position=0,0 --window-size="${size:-1366,768}" \
+    --user-data-dir="$(mktemp -d /tmp/ui.XXXXXX)" --no-first-run --no-default-browser-check --disable-sync --disable-background-networking \
+    --disable-component-update --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling --disable-pinch --overscroll-history-navigation=0 \
+    --password-store=basic --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-session-crashed-bubble \
+    --lang=fa --ozone-platform=x11 --disable-gpu --disable-breakpad
+  sleep 1
+done

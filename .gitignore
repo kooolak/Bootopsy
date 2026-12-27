@@ -1,0 +1,5 @@
+node_modules/
+/work/
+/app/web/*
+!/app/web/.gitkeep
+*.iso

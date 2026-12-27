@@ -1,0 +1,4 @@
+# The build scripts run on Linux: keep LF on every system.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary

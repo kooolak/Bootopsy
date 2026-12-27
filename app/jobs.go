@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"math"
+	"sync"
+	"time"
+)
+
+type Sample struct {
+	T    float64 `json:"t"`
+	Temp float64 `json:"temp"`
+	MHz  float64 `json:"mhz"`
+	Watt float64 `json:"watt"`
+}
+
+// Job is one running or finished test. Kind: cpu, ram, disk, battery, smart.
+type Job struct {
+	mu       sync.Mutex
+	Kind     string         `json:"kind"`
+	Target   string         `json:"target"`
+	Mode     string         `json:"mode"`  // quick, full
+	State    string         `json:"state"` // running, done, failed, stopped
+	Progress float64        `json:"progress"`
+	Phase    Text           `json:"phase"`
+	Started  time.Time      `json:"started"`
+	Seconds  float64        `json:"seconds"`
+	Verdict  Verdict        `json:"verdict"`
+	Metrics  map[string]any `json:"metrics"`
+	Samples  []Sample       `json:"samples"`
+	Cells    []int          `json:"cells"` // per-region state for RAM and disk maps
+	cancel   context.CancelFunc
+}
+
+func (j *Job) key() string { return j.Kind + ":" + j.Target }
+
+func (j *Job) set(f func()) { j.mu.Lock(); f(); j.mu.Unlock() }
+
+func (j *Job) phase(progress float64, en, fa string) {
+	j.set(func() { j.Progress, j.Phase = math.Min(progress, 1), Text{en, fa} })
+}
+
+func (j *Job) snapshot() *Job {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	c := &Job{Kind: j.Kind, Target: j.Target, Mode: j.Mode, State: j.State, Progress: j.Progress, Phase: j.Phase,
+		Started: j.Started, Seconds: j.Seconds, Metrics: map[string]any{}}
+	c.Verdict = Verdict{j.Verdict.Level, append([]Text{}, j.Verdict.Reasons...)}
+	for k, v := range j.Metrics {
+		c.Metrics[k] = v
+	}
+	c.Samples = append([]Sample{}, j.Samples...)
+	c.Cells = append([]int{}, j.Cells...)
+	if j.State == "running" {
+		c.Seconds = time.Since(j.Started).Seconds()
+	}
+	return c
+}
+
+// Runner holds the latest job per part and a queue. Tests run one at a time so
+// that one test's load never distorts another's numbers.
+type Runner struct {
+	mu      sync.Mutex
+	jobs    map[string]*Job
+	queue   []*Job
+	current *Job
+}
+
+var runner = &Runner{jobs: map[string]*Job{}}
+
+func (r *Runner) add(kind, target, mode string) {
+	j := &Job{Kind: kind, Target: target, Mode: mode, State: "queued", Verdict: Verdict{"unknown", []Text{}}, Metrics: map[string]any{}}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if old := r.jobs[j.key()]; old != nil {
+		if s := old.snapshot().State; s == "running" || s == "queued" {
+			return
+		}
+	}
+	r.jobs[j.key()] = j
+	r.queue = append(r.queue, j)
+	if r.current == nil {
+		r.next()
+	}
+}
+
+func (r *Runner) next() { // r.mu held
+	r.current = nil
+	if len(r.queue) == 0 {
+		return
+	}
+	j := r.queue[0]
+	r.queue = r.queue[1:]
+	r.current = j
+	ctx, cancel := context.WithCancel(context.Background())
+	j.set(func() { j.State, j.Started, j.cancel = "running", time.Now(), cancel })
+	go func() {
+		switch j.Kind {
+		case "cpu":
+			testCPU(ctx, j)
+		case "ram":
+			testRAM(ctx, j)
+		case "disk":
+			testDisk(ctx, j)
+		case "battery":
+			testBattery(ctx, j)
+		case "smart":
+			testSmart(ctx, j)
+		}
+		j.set(func() {
+			j.Seconds = time.Since(j.Started).Seconds()
+			switch {
+			case ctx.Err() != nil:
+				j.State, j.Phase = "stopped", Text{"Stopped", "متوقف شد"}
+				// Errors found before the stop still count.
+				if j.Verdict.Level != "bad" {
+					j.Verdict = Verdict{"unknown", []Text{{"The test was stopped before it finished.", "تست پیش از پایان متوقف شد."}}}
+				}
+			case j.Verdict.Level == "bad":
+				j.State, j.Progress = "failed", 1
+			default:
+				j.State, j.Progress = "done", 1
+			}
+		})
+		cancel()
+		r.mu.Lock()
+		r.next()
+		r.mu.Unlock()
+	}()
+}
+
+// stop cancels one job, or everything when key is empty.
+func (r *Runner) stop(key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	keep := r.queue[:0]
+	for _, j := range r.queue {
+		if key == "" || j.key() == key {
+			delete(r.jobs, j.key())
+		} else {
+			keep = append(keep, j)
+		}
+	}
+	r.queue = keep
+	if c := r.current; c != nil && (key == "" || c.key() == key) {
+		c.cancel()
+	}
+}
+
+func (r *Runner) snapshot() map[string]*Job {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]*Job{}
+	for k, j := range r.jobs {
+		out[k] = j.snapshot()
+	}
+	return out
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
