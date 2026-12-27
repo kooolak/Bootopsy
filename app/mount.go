@@ -28,7 +28,8 @@ func mountedAt(dev string) (dir string, ro bool) {
 //   - started by Ventoy: a device-mapper volume holds the whole stick, so the
 //     partition is reached through a second device-mapper volume.
 func openStick(dev, fs string) (dir string, done func() error, err error) {
-	const flags = syscall.MS_NOEXEC | syscall.MS_NODEV | syscall.MS_NOSUID
+	const noSymlinks = 0x100 // MS_NOSYMFOLLOW: a link on the stick must not lead a write elsewhere
+	const flags = syscall.MS_NOEXEC | syscall.MS_NODEV | syscall.MS_NOSUID | noSymlinks
 	if at, ro := mountedAt(dev); at != "" {
 		if !ro {
 			return at, func() error { syscall.Sync(); return nil }, nil

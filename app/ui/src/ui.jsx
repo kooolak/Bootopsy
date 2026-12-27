@@ -16,10 +16,10 @@ export function Result({ id, ready, ok, bad, okText, badText }) {
   const m = manual.value[id], t = x => typeof x === 'function' ? x() : x;
   return <section class={'result' + (ready ? ' ready' : '')}><h2>{T('Record the result', 'نتیجه را ثبت کنید')}</h2>
     <div class="row">
-      <button class={'pass' + (m?.result === 'ok' ? ' on' : '')} aria-pressed={m?.result === 'ok'} onClick={() => mark(id, 'ok', t(okText))}><Icon s="ok" />{ok}</button>
+      <button class={'pass' + (m?.result === 'ok' || m?.claimed ? ' on' : '')} aria-pressed={m?.result === 'ok' || !!m?.claimed} onClick={() => mark(id, 'ok', t(okText), !!ready)}><Icon s="ok" />{ok}</button>
       <button class={'fail' + (m?.result === 'bad' ? ' on' : '')} aria-pressed={m?.result === 'bad'} onClick={() => mark(id, 'bad', t(badText))}><Icon s="bad" />{bad}</button>
       {guided.value && <button class="quiet" onClick={() => nextHand(id)}>{T('Skip this test', 'رد کردن این تست')}</button>}
-    </div></section>;
+    </div>{!ready && <p class="muted early">{T('Not enough of this test has been done yet. If you mark it as fine now, the report will say so.', 'هنوز به اندازه کافی تست نشده. اگر الان سالم ثبت کنید، گزارش همین را می‌نویسد.')}</p>}</section>;
 }
 
 // Puts reference tables beside the work area instead of under it.

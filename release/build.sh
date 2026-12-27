@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds a release from pinned inputs and compares it, file by file, with the build that was
 # tested. Run as root in a fresh Ubuntu 24.04 container or chroot; see .github/workflows/release.yml.
-# Author: Koolak
+# Author: Kooolak
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); . "$ROOT/brand.env"; . "$ROOT/release/pinned.env"
 export WORK=${WORK:-$ROOT/work} DEBIAN_FRONTEND=noninteractive LC_ALL=C; mkdir -p "$WORK"

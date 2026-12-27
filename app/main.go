@@ -2,7 +2,7 @@
 // reads the machine's hardware, runs the tests and serves the interface to the
 // full-screen browser on the same machine.
 //
-// Author: Koolak
+// Author: Kooolak
 //
 // The public name of the app is set in brand.env.
 package main
@@ -35,6 +35,7 @@ func getInventory(fresh bool) Inventory {
 	if inventory == nil || fresh || time.Since(invAt) > 60*time.Second {
 		i := readInventory()
 		inventory, invAt = &i, time.Now()
+		runner.keepOnly(i.Disks)
 	}
 	return *inventory
 }
@@ -85,10 +86,11 @@ func main() {
 			replyErr(w, err)
 			return
 		}
-		known := map[string]bool{}
+		known, serial := map[string]bool{}, map[string]string{}
 		inv := getInventory(false)
 		for _, d := range inv.Disks {
 			known["disk:"+d.Name], known["smart:"+d.Name] = true, true
+			serial["disk:"+d.Name], serial["smart:"+d.Name] = d.Serial, d.Serial
 		}
 		for _, b := range inv.Batteries {
 			known["battery:"+b.Name] = true
@@ -96,7 +98,7 @@ func main() {
 		known["cpu:"], known["ram:"] = true, true
 		for _, j := range q {
 			if known[j.Kind+":"+j.Target] {
-				runner.add(j.Kind, j.Target, j.Mode)
+				runner.add(j.Kind, j.Target, j.Mode, serial[j.Kind+":"+j.Target])
 			}
 		}
 		replyErr(w, nil)
@@ -140,12 +142,12 @@ func main() {
 			replyErr(w, err)
 			return
 		}
-		path, err := saveReport(q.Dev, q.HTML, q.Data, q.Row)
+		path, sum, err := saveReport(q.Dev, q.HTML, q.Data, q.Row)
 		if err != nil {
 			replyErr(w, err)
 			return
 		}
-		reply(w, map[string]string{"path": path})
+		reply(w, map[string]string{"path": path, "sum": sum})
 	})
 	post("/api/power", func(w http.ResponseWriter, dec *json.Decoder) {
 		var q struct{ Action string }
@@ -161,7 +163,21 @@ func main() {
 		}
 		replyErr(w, exec.Command("systemctl", args...).Start())
 	})
-	log.Fatal(http.ListenAndServe(addr, http.MaxBytesHandler(mux, 16<<20)))
+	log.Fatal(http.ListenAndServe(addr, guard(addr, http.MaxBytesHandler(mux, 16<<20))))
+}
+
+// guard answers only the app's own page. A name that another page or program
+// points at this machine is refused, and the page can load nothing from outside.
+func guard(addr string, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o := r.Header.Get("Origin"); r.Host != addr || o != "" && o != "http://"+addr {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		h.ServeHTTP(w, r)
+	})
 }
 
 type Wifi struct {

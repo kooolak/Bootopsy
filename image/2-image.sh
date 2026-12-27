@@ -1,5 +1,5 @@
 #!/bin/bash
-# Author: Koolak
+# Author: Kooolak
 # Adds the app to the base system and packs the bootable ISO.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -54,6 +54,18 @@ done
 # The live-boot scripts set up a desktop and use swap found on internal disks.
 # Only the one that carries the boot stick's mount over is wanted here.
 find "${R:?}/usr/share/initramfs-tools/scripts/casper-bottom" -type f ! -name 05mountpoints -delete
+# They take the first live system found on any drive, internal ones first. This build
+# has its own fixed ID, so a recovery partition or a second stick is never started by mistake.
+BUILD_ID=$(echo "$APP_ID $VERSION" | sha256sum | sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12}).*/\1-\2-\3-\4-\5/')
+printf '#!/bin/sh\n[ "$1" = prereqs ] && exit 0\nmkdir -p "$DESTDIR/conf"\necho %s > "$DESTDIR/conf/uuid.conf"\n' "$BUILD_ID" > "$R/etc/initramfs-tools/hooks/build-id"
+chmod 755 "$R/etc/initramfs-tools/hooks/build-id"
+# Mounting a drive that was not shut down cleanly writes to it even when read-only, unless
+# the journal is left alone. And a drive without partitions is never taken as the system.
+C=$R/usr/share/initramfs-tools/scripts/casper
+# shellcheck disable=SC2016
+sed -i -e 's/mount -t ${fstype} -o ro,noatime /mount -t ${fstype} -o ro,noatime$(untouched ${fstype}) /' -e 's/elif \[ "${fstype}" = "squashfs" -o/elif false \&\& [ "${fstype}" = "squashfs" -o/' \
+  -e 's/^check_dev ()$/untouched() { case $1 in ext3|ext4) echo ,noload;; xfs) echo ,norecovery;; btrfs) echo ,rescue=nologreplay;; esac; }\n&/' "$C"
+[ "$(grep -c 'untouched' "$C")" = 3 ] && grep -q 'elif false' "$C" && sh -n "$C" || { echo "The live-boot script changed; check the patch" >&2; exit 1; }
 echo bench > "$R/etc/hostname"; printf '127.0.0.1 localhost bench\n' > "$R/etc/hosts"
 printf 'deb http://archive.ubuntu.com/ubuntu %s main restricted universe multiverse\n' noble noble-updates noble-security > "$R/etc/apt/sources.list"
 : > "$R/etc/fstab"; rm -f "$R/etc/resolv.conf"; : > "$R/etc/machine-id"
@@ -69,6 +81,7 @@ cp "$R/boot/memtest86+x64.bin" "$R/boot/memtest86+x64.efi" "$ISO/boot/"
 # shellcheck disable=SC2086
 mksquashfs "$R" "$ISO/casper/filesystem.squashfs" -noappend -quiet -no-progress -b 1M $COMP -wildcards -e 'boot/vmlinuz*' 'boot/initrd*' 'boot/System.map*'
 echo "$APP_NAME $VERSION" > "$ISO/.disk/info"
+echo "$BUILD_ID" > "$ISO/.disk/casper-uuid"
 sed "s/@NAME@/$APP_NAME/" "$HERE/grub.cfg" > "$ISO/boot/grub/grub.cfg"; cp "$HERE"/art/*.png "$HERE/art/theme.txt" "$ISO/boot/grub/"
 cp /usr/share/grub/unicode.pf2 "$ISO/boot/grub/fonts/"
 cp /usr/lib/grub/x86_64-efi/*.{mod,lst} "$ISO/boot/grub/x86_64-efi/"; cp /usr/lib/grub/i386-pc/*.{mod,lst} "$ISO/boot/grub/i386-pc/"

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Collects the source code of every Ubuntu package in the ISO, to publish next to it.
 # The GPL asks for this from whoever distributes the ISO. With --list, only shows the total size.
-# Author: Koolak
+# Author: Kooolak
 set -euo pipefail
 WORK=${WORK:-$(cd "$(dirname "$0")/.." && pwd)/work}; B=$WORK/rootfs; OUT=$WORK/sources; mkdir -p "$OUT"
 cp /etc/resolv.conf "$B/etc/resolv.conf"

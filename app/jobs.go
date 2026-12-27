@@ -17,6 +17,7 @@ type Sample struct {
 // Job is one running or finished test. Kind: cpu, ram, disk, battery, smart.
 type Job struct {
 	mu       sync.Mutex
+	serial   string         // of the drive that was tested
 	Kind     string         `json:"kind"`
 	Target   string         `json:"target"`
 	Mode     string         `json:"mode"`  // quick, full
@@ -68,8 +69,8 @@ type Runner struct {
 
 var runner = &Runner{jobs: map[string]*Job{}}
 
-func (r *Runner) add(kind, target, mode string) {
-	j := &Job{Kind: kind, Target: target, Mode: mode, State: "queued", Verdict: Verdict{"unknown", []Text{}}, Metrics: map[string]any{}}
+func (r *Runner) add(kind, target, mode, serial string) {
+	j := &Job{serial: serial, Kind: kind, Target: target, Mode: mode, State: "queued", Verdict: Verdict{"unknown", []Text{}}, Metrics: map[string]any{}}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if old := r.jobs[j.key()]; old != nil {
@@ -127,6 +128,26 @@ func (r *Runner) next() { // r.mu held
 		r.next()
 		r.mu.Unlock()
 	}()
+}
+
+// keepOnly drops finished drive tests whose drive is no longer the one that was
+// tested, so that a result never passes to a drive swapped in afterwards.
+func (r *Runner) keepOnly(disks []Disk) {
+	serial := map[string]string{}
+	for _, d := range disks {
+		serial[d.Name] = d.Serial
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, j := range r.jobs {
+		if j.Kind != "disk" && j.Kind != "smart" {
+			continue
+		}
+		s, here := serial[j.Target]
+		if st := j.snapshot().State; st != "running" && st != "queued" && (!here || s != j.serial) {
+			delete(r.jobs, k)
+		}
+	}
 }
 
 // stop cancels one job, or everything when key is empty.

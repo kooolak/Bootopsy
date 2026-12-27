@@ -1,7 +1,7 @@
 #!/bin/bash
 # Lists every file in an ISO with its type, mode, owner and SHA-256, to compare two builds.
 # usage: manifest.sh FILE.iso > list
-# Author: Koolak
+# Author: Kooolak
 set -euo pipefail
 T=$(mktemp -d -p "${TMPDIR:-/tmp}"); trap 'rm -rf "$T"' EXIT
 xorriso -osirrox on -indev "$1" -extract / "$T/iso" >/dev/null 2>&1

@@ -21,6 +21,9 @@ type System struct {
 	BIOS       string `json:"bios"`
 	BIOSDate   string `json:"biosDate"`
 	Laptop     bool   `json:"laptop"`
+	Form       string `json:"form"`       // laptop, allinone, mini, desktop
+	Virtual    bool   `json:"virtual"`    // a virtual machine, whose hardware is made up
+	ClockWrong bool   `json:"clockWrong"` // the date is impossible, often an empty clock battery
 	UEFI       bool   `json:"uefi"`
 	SecureBoot string `json:"secureBoot"` // on, off, unknown
 	TPM        string `json:"tpm"`
@@ -36,6 +39,7 @@ type CPU struct {
 	MaxMHz  int    `json:"maxMHz"`
 	CacheKB int    `json:"cacheKB"`
 	Virt    bool   `json:"virt"`
+	Guest   bool   `json:"-"` // runs under a hypervisor
 
 	CodeName  string   `json:"codeName"`
 	Signature string   `json:"signature"` // family, model and stepping
@@ -57,9 +61,10 @@ type DIMM struct {
 }
 
 type Memory struct {
-	TotalMB int    `json:"totalMB"`
-	Slots   []DIMM `json:"slots"`
-	MaxGB   int    `json:"maxGB"`
+	TotalMB int     `json:"totalMB"`
+	Slots   []DIMM  `json:"slots"`
+	MaxGB   int     `json:"maxGB"`
+	Verdict Verdict `json:"verdict"`
 }
 
 type Battery struct {
@@ -156,6 +161,33 @@ func dmi(f string) string {
 	return s
 }
 
+// oldestDate is 1 December 2026: this version did not exist before it.
+const oldestDate = 1796083200
+
+// machineForm tells a laptop from the rest. Firmware often gives a wrong or
+// empty chassis type, so a battery, or a built-in screen with a lid, counts too.
+// An all-in-one has a built-in screen as well, but no lid.
+func machineForm(chassis string, battery, screen, lid bool) string {
+	switch chassis {
+	case "8", "9", "10", "11", "14", "30", "31", "32":
+		return "laptop"
+	}
+	if battery || screen && lid {
+		return "laptop"
+	}
+	switch chassis {
+	case "13":
+		return "allinone"
+	case "35", "36":
+		return "mini"
+	case "", "1", "2":
+		if screen {
+			return "laptop"
+		}
+	}
+	return "desktop"
+}
+
 func readSystem() System {
 	s := System{Vendor: dmi("sys_vendor"), Product: dmi("product_name"), Serial: dmi("product_serial"),
 		Board: strings.TrimSpace(dmi("board_vendor") + " " + dmi("board_name")), BIOS: dmi("bios_version"), BIOSDate: dmi("bios_date")}
@@ -170,9 +202,8 @@ func readSystem() System {
 	if s.Serial == "" {
 		s.Serial = dmi("board_serial")
 	}
-	switch dmi("chassis_type") {
-	case "8", "9", "10", "11", "14", "30", "31", "32":
-		s.Laptop = true
+	if v, ok := readInt("/sys/class/rtc/rtc0/since_epoch"); ok {
+		s.ClockWrong = v < oldestDate || v > oldestDate+15*365*86400
 	}
 	s.UEFI = exists("/sys/firmware/efi")
 	s.SecureBoot = "unknown"
@@ -222,6 +253,7 @@ func readCPU() CPU {
 			cores[phys+"/"+v] = true
 		case "flags":
 			f := " " + v + " "
+			c.Guest = strings.Contains(f, " hypervisor ")
 			c.Virt = strings.Contains(f, " vmx ") || strings.Contains(f, " svm ")
 			if c.Features == nil {
 				c.Features = readFlags(v)
@@ -302,8 +334,12 @@ func readMemory() Memory {
 		installed += d.SizeMB
 		m.Slots = append(m.Slots, d)
 	}
-	if installed > 0 {
+	m.Verdict = Verdict{Level: "unknown", Reasons: []Text{}}
+	if usable := m.TotalMB; installed > 0 {
 		m.TotalMB = installed
+		if usable < installed*6/10 {
+			m.Verdict.add("watch", "Only %.1f of the %.1f GB installed can be used. Reseat the modules, and check how much the BIOS gives to graphics.", "فقط %.1f گیگابایت از %.1f گیگابایت رم نصب‌شده قابل استفاده است. ماژول‌ها را دوباره جا بزنید و مقدار رم گرافیک را در BIOS چک کنید.", float64(usable)/1024, float64(installed)/1024)
+		}
 	}
 	return m
 }
@@ -341,6 +377,8 @@ func readBatteries() []Battery {
 			h := round1(min(b.FullWh/b.DesignWh*100, 100))
 			b.Health = &h
 			switch {
+			case b.FullWh > b.DesignWh*1.15:
+				b.Verdict.add("watch", "The battery claims %.0f%% of its original capacity, which is not possible. Its own data cannot be trusted; use the run on battery.", "باتری ظرفیتش را %.0f%% روز اول اعلام می‌کند که ممکن نیست. به اطلاعات خودش نمی‌شود اعتماد کرد؛ تست دوام را ملاک بگیرید.", b.FullWh/b.DesignWh*100)
 			case h < 60:
 				b.Verdict.add("bad", "The battery holds %.0f%% of its original capacity and should be replaced.", "ظرفیت باتری به %.0f%% روز اول رسیده و وقت تعویض است.", h)
 			case h < 80:
@@ -549,9 +587,13 @@ func readInventory() Inventory {
 		GPUs: readGPUs(), Displays: readDisplays(), NICs: readNICs(), Cameras: readCameras(), Audio: readAudio(), Codecs: readCodecs(),
 		Bluetooth: len(glob("/sys/class/bluetooth/hci*")) > 0,
 		Touch:     touch, Touchpad: pad}
-	if len(inv.Batteries) > 0 {
-		inv.System.Laptop = true
+	screen := false
+	for _, d := range inv.Displays {
+		screen = screen || d.Internal
 	}
+	s := &inv.System
+	s.Form = machineForm(readStr("/sys/class/dmi/id/chassis_type"), len(inv.Batteries) > 0, screen, strings.Contains(in, `Name="Lid Switch"`))
+	s.Laptop, s.Virtual = s.Form == "laptop", inv.CPU.Guest
 	return inv
 }
 

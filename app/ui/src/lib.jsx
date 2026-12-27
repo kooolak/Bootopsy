@@ -79,6 +79,7 @@ export const parts = computed(() => {
     let level = 'unknown', reasons = [], busy = '';
     const take = (v, name) => { if (RANK[v.level] > RANK[level]) level = v.level; reasons.push(...v.reasons.map(both => ({ level: v.level, disk: name, both, get text() { return tx(both); } }))); };
     if (id === 'battery') { bats.forEach(b => take(b.verdict)); if (!bats.length) take({ level: 'watch', reasons: [NO_BATTERY] }); }
+    if (id === 'ram') take(i.memory.verdict);
     if (id === 'disk') disksOf(i).forEach(d => take(d.verdict, d.name));
     for (const k of jobsOf[id]?.(i) ?? []) {
       const j = js[k];
@@ -96,14 +97,16 @@ export const parts = computed(() => {
     if (id === 'disk' && disksOf(i).length > 1) reasons = byDrive(reasons, disksOf(i));
     // A sample or a single pass is not the same as a full check, so it is named differently.
     const quick = level === 'ok' && (needed[id]?.(i) ?? []).some(k => js[k]?.mode !== 'full');
-    return { id, name: NAMES[id], level, reasons, busy, quick, show: busy || level, word: quick && !busy ? T('Passed quick test', 'قبول در تست سریع') : WORD[busy || level] };
+    return { id, name: NAMES[id], todo, level, reasons, busy, quick, show: busy || level, word: quick && !busy ? T('Passed quick test', 'قبول در تست سریع') : WORD[busy || level] };
   });
 });
 
 export const overall = computed(() => {
   const p = parts.value, n = l => p.filter(x => x.level === l);
-  const bad = n('bad'), watch = n('watch'), left = n('unknown');
+  const bad = n('bad'), watch = n('watch'), left = p.filter(x => x.level === 'unknown' || x.todo && x.level === 'watch');
   const list = a => a.map(x => x.name).join(T(', ', '، '));
+  // What a virtual machine reports about its hardware is made up, so no result counts.
+  if (inv.value?.system.virtual) return { level: 'watch', title: T('This is a virtual machine', 'این یک ماشین مجازی است'), text: T('The hardware shown is simulated, so these results say nothing about a real machine.', 'سخت‌افزاری که نشان داده می‌شود شبیه‌سازی شده، پس این نتیجه‌ها درباره دستگاه واقعی چیزی نمی‌گویند.') };
   if (bad.length) return { level: 'bad', title: T('Not ready to hand over', 'این دستگاه آماده تحویل نیست'), text: T(`${list(bad)} ${bad.length > 1 ? 'have' : 'has'} a fault.`, `${list(bad)} مشکل دارد.`) };
   if (left.length) return { level: 'unknown', title: left.length === p.length ? T('This machine has not been tested yet', 'این دستگاه هنوز تست نشده') : T(`${left.length} ${left.length > 1 ? 'parts' : 'part'} still to test`, `${L(left.length)} بخش هنوز تست نشده`), text: watch.length ? T(`${list(watch)} ${watch.length > 1 ? 'need' : 'needs'} a look.`, `${list(watch)} نیاز به بررسی دارد.`) : left.length === p.length ? '' : list(left) };
   if (watch.length) return { level: 'watch', title: T('Usable, with some notes', 'قابل استفاده است، با چند نکته'), text: T(`${list(watch)} ${watch.length > 1 ? 'need' : 'needs'} a look.`, `${list(watch)} نیاز به بررسی دارد.`) };
@@ -117,8 +120,11 @@ export const startAll = mode => start([
   { kind: 'cpu', target: '', mode }, { kind: 'ram', target: '', mode },
   ...disksOf(inv.value).flatMap(d => [{ kind: 'disk', target: d.name, mode }, ...(mode === 'full' ? [{ kind: 'smart', target: d.name, mode }] : [])]),
 ]);
-export function mark(id, result, text) {
-  manual.value = { ...manual.value, [id]: { result, text } };
+// A result given without running the test is kept, but as a note and never as a pass.
+const UNTESTED = TT('Marked as fine by the technician, but the test was not run here.', 'تکنسین آن را سالم اعلام کرد، ولی تست اینجا اجرا نشد.');
+export function mark(id, result, text, tested = true) {
+  const claimed = result === 'ok' && !tested;
+  manual.value = { ...manual.value, [id]: claimed ? { result: 'watch', text: UNTESTED, claimed } : { result, text } };
   if (guided.value) nextHand(id);
 }
 export function nextHand(from) {
@@ -132,3 +138,4 @@ export const guardKeys = w => w.addEventListener('keydown', e => {
   const typing = e.target.matches?.('input,textarea') && e.ctrlKey && !e.altKey && /^Key[ACVXZ]$/.test(e.code);
   if (!typing && (e.ctrlKey || e.altKey || e.metaKey || /^(F\d+|Browser.*)$/.test(e.code))) e.preventDefault();
 }, true);
+export const CLOCK = () => T('Wrong date; the clock battery may be empty', 'تاریخ اشتباه است؛ شاید باتری ساعت مادربرد خالی باشد');

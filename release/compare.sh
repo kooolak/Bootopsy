@@ -2,7 +2,7 @@
 # Compares an ISO, file by file, with the list of the build that was tested by hand.
 # Stops with an error at any difference except in the files named in release/varies.txt.
 # usage: compare.sh FILE.iso
-# Author: Koolak
+# Author: Kooolak
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/../brand.env"; W=${WORK:-$HERE/../work}
 export LC_ALL=C TMPDIR=$W; BASE=$HERE/files-$APP_VERSION.txt.gz

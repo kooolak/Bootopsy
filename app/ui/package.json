@@ -2,7 +2,7 @@
   "name": "ui",
   "version": "1.0.0",
   "description": "Interface of the hardware test app",
-  "author": "Koolak",
+  "author": "Kooolak",
   "license": "MIT",
   "dependencies": {
     "@fontsource-variable/estedad": "^6.0.0",

@@ -1,4 +1,4 @@
-// Author: Koolak
+// Author: Kooolak
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { inv, live, jobs, parts, overall, route, guided, activeJob, guardKeys, startAll, stop, api, loadInventory, poll, L, clock, WORD, NAMES, HANDS, T, tx, lang } from './lib.jsx';
@@ -32,7 +32,7 @@ function Power() {
 
 function Home() {
   const o = overall.value, j = activeJob.value, ps = parts.value, js = Object.values(jobs.value), waiting = js.filter(x => x.state === 'queued').length;
-  const autoDone = ps.filter(p => ['cpu', 'ram', 'disk'].includes(p.id)).every(p => p.level !== 'unknown');
+  const autoDone = ps.filter(p => ['cpu', 'ram', 'disk'].includes(p.id)).every(p => p.level !== 'unknown' && !p.todo);
   const hands = ps.filter(p => HANDS.includes(p.id) && p.level === 'unknown');
   const guide = () => { guided.value = true; go(hands[0]?.id ?? 'display'); };
   return <main class="stage">

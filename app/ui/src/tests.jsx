@@ -6,11 +6,12 @@ import { Result, Specs, Section, Icon, Split } from './ui.jsx';
 /* ---------- display ---------- */
 const FIELDS = () => [['#fff', T('White: look for dark dots and stains', 'سفید: دنبال نقطه تیره یا لکه بگردید')], ['#000', T('Black: look for bright dots and light bleed', 'سیاه: دنبال نقطه روشن و نشت نور بگردید')], ['#f00', T('Red', 'قرمز')], ['#0f0', T('Green', 'سبز')], ['#00f', T('Blue', 'آبی')], ['linear-gradient(90deg,#000,#fff)', T('Grey ramp: should be smooth, with no steps', 'طیف خاکستری: باید یکدست و بدون پله باشد')], ['repeating-linear-gradient(0deg,#fff 0 1px,#0000 1px 4vmin),repeating-linear-gradient(90deg,#fff 0 1px,#000 1px 4vmin)', T('Grid: lines should be straight and unbroken', 'شبکه: خط‌ها باید صاف و کامل باشند')]];
 export function DisplayTest() {
-  const [n, setN] = useState(-1), [seen, setSeen] = useState(false), i = inv.value;
+  const [n, setN] = useState(-1), [seen, setSeen] = useState(false), far = useRef(0), i = inv.value;
+  far.current = Math.max(far.current, n + 1);
   const go = d => setN(v => { const x = v + d; if (x >= FIELDS().length) { setSeen(true); return -1; } return Math.max(x, 0); });
   useEffect(() => {
     if (n < 0) return;
-    const f = e => { e.preventDefault(); if (e.key === 'Escape') { setSeen(true); setN(-1); } else go(['ArrowRight', 'Backspace'].includes(e.key) ? -1 : 1); };
+    const f = e => { e.preventDefault(); if (e.key === 'Escape') { setSeen(far.current >= FIELDS().length); setN(-1); } else go(['ArrowRight', 'Backspace'].includes(e.key) ? -1 : 1); };
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);
   }, [n < 0]);
   return <Split>
@@ -70,6 +71,7 @@ export function KeyboardTest() {
     return () => { removeEventListener('keydown', on, true); removeEventListener('keyup', off, true); clearTimeout(timer); };
   }, [esc]);
   const n = must.filter(k => hit[k.code]).length, extra = Object.keys(hit).filter(c => c && !NAMED.has(c));
+  const missing = () => must.filter(k => !hit[k.code]).map(k => (k.area ? 'Num ' : '') + (k.label || 'Space')).join('  ');
   const Key = ({ k }) => <kbd style={k.area ? { gridArea: k.area } : { flexGrow: k.w }} class={(hit[k.code] ? 'hit ' : '') + (down[k.code] ? 'down ' : '') + (double.includes(k.code) ? 'double' : '')}>{k.label}</kbd>;
   return <Split>
     <Section title={n === must.length ? T('Every key works', 'همه کلیدها کار کردند') : T(`${n} of ${must.length} keys pressed`, `${L(n)} کلید از ${L(must.length)} زده شد`)}>
@@ -85,8 +87,8 @@ export function KeyboardTest() {
       {double.length > 0 && <p class="warn">{T(<>Registered twice on one press: {L(double.map(d => d.replace(/^Key|^Digit/, '')).join('  '))}</>, <>با یک فشار، دو بار ثبت شد: {L(double.map(d => d.replace(/^Key|^Digit/, '')).join('  '))}</>)}</p>}
       <p class="muted">{esc ? T('The test is paused and the keyboard works normally again.', 'تست متوقف شد و کیبورد به حالت عادی برگشت.') : T(`Keys are only tested on this screen. Use the mouse to carry on, or hold ${L('Esc')} for two seconds.`, `در این صفحه کلیدها فقط تست می‌شوند. برای ادامه از موس استفاده کنید یا ${L('Esc')} را دو ثانیه نگه دارید.`)}</p>
     </Section>
-    <Result id="keyboard" ready={n > 20} ok={T('All keys work', 'همه کلیدها کار می‌کنند')} bad={T('Has faulty keys', 'کلید خراب دارد')} okText={TT(`The keyboard works; ${n} keys were pressed.`, `کیبورد سالم است، ${L(n)} کلید زده شد.`)}
-      badText={() => { const miss = must.filter(k => !hit[k.code]).map(k => (k.area ? 'Num ' : '') + (k.label || 'Space')); return miss.length && miss.length <= 15 ? TT(`These keys did not respond: ${miss.join('  ')}`, `این کلیدها کار نکردند: ${L(miss.join('  '))}`) : TT('The keyboard has faulty keys.', 'کیبورد کلید خراب دارد.'); }} />
+    <Result id="keyboard" ready={n >= must.length * .9} ok={T('All keys work', 'همه کلیدها کار می‌کنند')} bad={T('Has faulty keys', 'کلید خراب دارد')} okText={TT(`The keyboard works; ${n} of ${must.length} keys were pressed${n < must.length ? `, all but ${missing()}` : ''}.`, `کیبورد سالم است؛ ${L(n)} کلید از ${L(must.length)} زده شد${n < must.length ? `، به جز ${L(missing())}` : ''}.`)}
+      badText={() => { return n < must.length && must.length - n <= 15 ? TT(`These keys did not respond: ${missing()}`, `این کلیدها کار نکردند: ${L(missing())}`) : TT('The keyboard has faulty keys.', 'کیبورد کلید خراب دارد.'); }} />
   </Split>;
 }
 
@@ -101,14 +103,15 @@ export function PointerTest() {
   };
   const on = k => setB(v => ({ ...v, [k]: 1 }));
   const done = cells.reduce((a, c) => a + c, 0), pct = Math.round(done / cells.length * 100);
-  const checks = [['left', T('Left click', 'کلیک چپ')], ['right', T('Right click', 'کلیک راست')], ['scroll', T('Scroll', 'اسکرول')], ['middle', T('Middle click', 'کلیک وسط')], ...(i.touch ? [['touch', T('Touchscreen', 'لمس صفحه')]] : [])];
+  const list = [['left', TT('Left click', 'کلیک چپ')], ['right', TT('Right click', 'کلیک راست')], ['scroll', TT('Scroll', 'اسکرول')], ['middle', TT('Middle click', 'کلیک وسط')], ...(i.touch ? [['touch', TT('Touchscreen', 'لمس صفحه')]] : [])];
+  const checks = l => list.filter(([k]) => b[k]).map(([, t]) => t[l].toLowerCase()).join(l === 'fa' ? '، ' : ', ');
   return <Split>
     <Section title={pct === 100 ? T('The whole area is covered', 'همه ناحیه‌ها پر شد') : T(`${pct}% of the area covered`, `${L(pct + '%')} از صفحه پر شده`)}>
       <p>{T('Move the pointer over every square, then try both clicks and two-finger scrolling.', 'نشانگر را روی همه خانه‌ها ببرید، بعد هر دو کلیک و اسکرول دوانگشتی را امتحان کنید.')}</p>
       <div class="pad" onPointerMove={move} onPointerDown={e => { move(e); if (e.pointerType !== 'touch') on(['left', 'middle', 'right'][e.button]); }} onWheel={() => on('scroll')} style={{ gridTemplateColumns: `repeat(${GX},1fr)` }}>{[...cells].map(c => <i class={c ? 'on' : ''} />)}</div>
-      <ul class="checks">{checks.map(([k, t]) => <li class={b[k] ? 'on' : ''}><Icon s={b[k] ? 'ok' : 'unknown'} />{t}</li>)}</ul>
+      <ul class="checks">{list.map(([k, t]) => <li class={b[k] ? 'on' : ''}><Icon s={b[k] ? 'ok' : 'unknown'} />{tx(t)}</li>)}</ul>
     </Section>
-    <Result id="pointer" ready={pct > 50 && b.left} ok={T('Works well', 'درست کار می‌کند')} bad={T('Has a problem', 'مشکل دارد')} okText={TT('Movement, clicks and scrolling work.', 'حرکت، کلیک و اسکرول درست کار می‌کند.')} badText={TT('The touchpad or mouse does not work properly.', 'تاچ‌پد یا موس درست کار نمی‌کند.')} />
+    <Result id="pointer" ready={pct > 50 && b.left && b.right} ok={T('Works well', 'درست کار می‌کند')} bad={T('Has a problem', 'مشکل دارد')} okText={TT(`Works: movement over ${pct}% of the area, ${checks('en')}.`, `کار می‌کند: حرکت روی ${L(pct + '%')} صفحه، ${checks('fa')}.`)} badText={TT('The touchpad or mouse does not work properly.', 'تاچ‌پد یا موس درست کار نمی‌کند.')} />
   </Split>;
 }
 
@@ -151,7 +154,7 @@ export function MicTest() {
         {res != null && <p class={res < 0.25 ? 'warn' : ''}>{res < 0.25 ? T('Almost nothing was recorded. The microphone is muted or faulty.', 'تقریباً صدایی ضبط نشد. میکروفون خاموش یا خراب است.') : T('The microphone picked up sound. If the playback was clear, it is fine.', 'میکروفون صدا را گرفت. اگر پخش آن واضح بود، سالم است.')}</p>}
         <Pick label={T('Sound input', 'ورودی صدا')} list={a?.in ?? []} value={inp} set={setIn} /><Pick label={T('Sound output', 'خروجی صدا')} list={a?.out ?? []} value={out} set={setOut} />{err && <p class="warn">{err}</p>}</>}
     </Section>
-    <Result id="mic" ready={res != null} ok={T('My voice was clear', 'صدایم واضح بود')} bad={T('Microphone has a problem', 'میکروفون مشکل دارد')} okText={TT('The microphone recorded clearly.', 'میکروفون صدا را واضح ضبط کرد.')} badText={TT('The microphone recorded nothing, or not clearly.', 'میکروفون صدا را ضبط نکرد یا واضح نبود.')} />
+    <Result id="mic" ready={res >= 0.25} ok={T('My voice was clear', 'صدایم واضح بود')} bad={T('Microphone has a problem', 'میکروفون مشکل دارد')} okText={TT('The microphone recorded clearly.', 'میکروفون صدا را واضح ضبط کرد.')} badText={TT('The microphone recorded nothing, or not clearly.', 'میکروفون صدا را ضبط نکرد یا واضح نبود.')} />
   </Split>;
 }
 
@@ -192,7 +195,7 @@ export function NetworkTest() {
       {lan.map(n => <p>{n.link ? n.speed <= 0 ? T('Connected.', 'وصل است.') : <>{T(<>Link speed {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>, <>سرعت لینک {L((n.speed >= 1000 ? n.speed / 1000 + ' Gbps' : n.speed + ' Mbps'))}</>)}{n.speed < 1000 ? T('. That is below gigabit; check the cable or port.', '. کمتر از گیگابیت است؛ کابل یا پورت را چک کنید.') : ''}</> : T('Plug in a network cable to see the link speed.', 'کابل شبکه را وصل کنید تا سرعت لینک نشان داده شود.')}</p>)}
     </Section>}
     {!nics.length && <Section title={T('No network card was found', 'کارت شبکه‌ای پیدا نشد')}><p class="warn">{T('This machine\'s network card was not detected. Try it in Windows too.', 'کارت شبکه این دستگاه شناسایی نشد. در ویندوز هم امتحان کنید.')}</p></Section>}
-    <Result id="network" ready ok={T('Network is fine', 'شبکه سالم است')} bad={T('Network has a problem', 'شبکه مشکل دارد')} okText={join([w?.count ? TT('Wi-Fi works.', 'وای‌فای کار می‌کند.') : '', lan.some(n => n.link) ? TT('The network port works.', 'پورت شبکه کار می‌کند.') : ''].filter(Boolean)) || TT('Network confirmed.', 'شبکه تأیید شد.')} badText={TT('Wi-Fi or the network port has a problem.', 'وای‌فای یا پورت شبکه مشکل دارد.')} />
+    <Result id="network" ready={w?.count > 0 || lan.some(n => n.link)} ok={T('Network is fine', 'شبکه سالم است')} bad={T('Network has a problem', 'شبکه مشکل دارد')} okText={join([w?.count ? TT('Wi-Fi works.', 'وای‌فای کار می‌کند.') : '', lan.some(n => n.link) ? TT('The network port works.', 'پورت شبکه کار می‌کند.') : ''].filter(Boolean)) || TT('Network confirmed.', 'شبکه تأیید شد.')} badText={TT('Wi-Fi or the network port has a problem.', 'وای‌فای یا پورت شبکه مشکل دارد.')} />
     {nics.map(n => <Specs title={n.kind === 'wifi' ? T('Wi-Fi', 'وای‌فای') : T('Wired network', 'شبکه کابلی')} rows={[[T('Model', 'مدل'), L(n.model || n.name)], [L('MAC'), L(n.mac.toUpperCase())]]} />)}
     <Specs title={T('Bluetooth', 'بلوتوث')} rows={[[T('Status', 'وضعیت'), inv.value.bluetooth ? T('Detected', 'شناسایی شد') : T('Not detected', 'شناسایی نشد')]]} />
   </Split>;
@@ -218,6 +221,6 @@ export function PortsTest() {
       <li class={ext.length ? 'on' : ''}><Icon s={ext.length ? 'ok' : 'unknown'} />{ext.length ? T(`Video output: ${ext.map(d => d.connector).join(', ')}`, `خروجی تصویر: ${L(ext.map(d => d.connector).join(', '))}`) : T('Connect a monitor to HDMI or DisplayPort', `یک مانیتور به ${L('HDMI')} یا ${L('DisplayPort')} وصل کنید`)}</li>
       {inv.value.batteries.length > 0 && <li class={l?.ac ? 'on' : ''}><Icon s={l?.ac ? 'ok' : 'unknown'} />{l?.ac ? T('Charger connected', 'شارژر وصل است') : T('Charger not connected', 'شارژر وصل نیست')}</li>}</ul>
     </Section>
-    <Result id="ports" ready ok={T('Ports are fine', 'پورت‌ها سالم هستند')} bad={T('Has a faulty port', 'پورت خراب دارد')} okText={TT('The ports were tried and work.', 'پورت‌ها امتحان شدند و کار می‌کنند.')} badText={TT('At least one port does not work.', 'حداقل یکی از پورت‌ها کار نمی‌کند.')} />
+    <Result id="ports" ready={fresh.length > 0} ok={T('Ports are fine', 'پورت‌ها سالم هستند')} bad={T('Has a faulty port', 'پورت خراب دارد')} okText={TT(`Seen working: ${fresh.length} USB ${fresh.length === 1 ? 'connection' : 'connections'}${ext.length ? ' and a video output' : ''}.`, `کار کرد: ${L(fresh.length)} اتصال ${L('USB')}${ext.length ? ' و خروجی تصویر' : ''}.`)} badText={TT('At least one port does not work.', 'حداقل یکی از پورت‌ها کار نمی‌کند.')} />
   </Split>;
 }

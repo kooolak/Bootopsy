@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -151,6 +153,77 @@ func TestReadPointers(t *testing.T) {
 	} {
 		if screen, pad := readPointers(c.list); screen != c.screen || pad != c.pad {
 			t.Errorf("%q: got screen %v, pad %v", c.list, screen, pad)
+		}
+	}
+}
+
+func TestMachineForm(t *testing.T) {
+	for _, c := range []struct {
+		chassis              string
+		battery, screen, lid bool
+		want                 string
+	}{
+		{"10", true, true, true, "laptop"},
+		{"10", false, false, false, "laptop"}, // a missing battery must still be noticed
+		{"3", true, true, true, "laptop"},     // wrong type in the firmware
+		{"3", false, true, true, "laptop"},
+		{"2", false, true, false, "laptop"},
+		{"3", false, false, false, "desktop"},
+		{"3", false, false, true, "desktop"}, // some mini PCs claim a lid
+		{"13", false, true, false, "allinone"},
+		{"35", false, false, true, "mini"},
+		{"", false, false, false, "desktop"},
+	} {
+		if got := machineForm(c.chassis, c.battery, c.screen, c.lid); got != c.want {
+			t.Errorf("%+v: got %s", c, got)
+		}
+	}
+}
+
+func TestSwappedDriveLosesItsResult(t *testing.T) {
+	r := &Runner{jobs: map[string]*Job{
+		"disk:sda": {Kind: "disk", Target: "sda", State: "done", serial: "A"},
+		"disk:sdb": {Kind: "disk", Target: "sdb", State: "done", serial: "B"},
+		"cpu:":     {Kind: "cpu", State: "done"},
+	}}
+	r.keepOnly([]Disk{{Name: "sda", Serial: "A"}, {Name: "sdb", Serial: "OTHER"}})
+	if len(r.jobs) != 2 || r.jobs["disk:sdb"] != nil {
+		t.Errorf("kept %v", r.jobs)
+	}
+}
+
+func TestSoundDeviceNamesAreChecked(t *testing.T) {
+	for _, dev := range []string{"", "file:/tmp/x", "plughw:0,0;x", "tee:plughw:0,'/etc/passwd',raw", "plughw:0,0\nx"} {
+		if play(dev, nil) == nil {
+			t.Errorf("accepted %q", dev)
+		}
+	}
+}
+
+func TestReportsAreNeverReplaced(t *testing.T) {
+	dir := t.TempDir()
+	seen := map[string]bool{}
+	for range 4 {
+		path, sum, err := writeReport(dir, "<html>", json.RawMessage("{}"), []string{"=1+1", "\tx"})
+		if err != nil || seen[path] || len(sum) != 64 {
+			t.Fatalf("%s %s %v", path, sum, err)
+		}
+		seen[path] = true
+	}
+}
+
+func TestOnlyItsOwnPageIsAnswered(t *testing.T) {
+	h := guard("127.0.0.1:8080", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		host, origin string
+		want         int
+	}{{"127.0.0.1:8080", "", 200}, {"127.0.0.1:8080", "http://127.0.0.1:8080", 200}, {"evil.example:8080", "", 403}, {"127.0.0.1:8080", "http://evil.example", 403}, {"127.0.0.1:8080", "null", 403}} {
+		r, w := httptest.NewRequest("POST", "/api/power", nil), httptest.NewRecorder()
+		if r.Host = c.host; c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		if h.ServeHTTP(w, r); w.Code != c.want {
+			t.Errorf("%+v: got %d", c, w.Code)
 		}
 	}
 }

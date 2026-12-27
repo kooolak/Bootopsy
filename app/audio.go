@@ -117,7 +117,14 @@ func tone(side string) []int16 {
 
 var playMu sync.Mutex
 
+// devRe is the only form of device name accepted: ALSA would take others as
+// instructions, such as writing to a file.
+var devRe = regexp.MustCompile(`^plughw:\d+,\d+$`)
+
 func play(dev string, samples []int16) error {
+	if !devRe.MatchString(dev) {
+		return Text{"Unknown sound device", "دستگاه صوتی ناشناخته"}
+	}
 	playMu.Lock()
 	defer playMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -141,6 +148,9 @@ func micLevel() float64 { mic.Lock(); defer mic.Unlock(); return mic.level }
 // recordAndPlay captures a few seconds, reporting the level as it goes, then
 // plays the recording back.
 func recordAndPlay(in, out string, seconds int) (peak float64, err error) {
+	if !devRe.MatchString(in) {
+		return 0, Text{"Unknown sound device", "دستگاه صوتی ناشناخته"}
+	}
 	mic.Lock()
 	if mic.busy {
 		mic.Unlock()

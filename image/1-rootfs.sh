@@ -1,5 +1,5 @@
 #!/bin/bash
-# Author: Koolak
+# Author: Kooolak
 # Builds the base Ubuntu root filesystem in $WORK/rootfs (slow, cached).
 set -euo pipefail
 WORK=${WORK:-$(cd "$(dirname "$0")/.." && pwd)/work}; mkdir -p "$WORK"; R=$WORK/rootfs
