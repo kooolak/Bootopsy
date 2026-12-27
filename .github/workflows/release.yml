@@ -1,0 +1,34 @@
+# Pushing a tag such as v1.2 builds the ISO, compares it with the tested build and prepares a
+# draft release with the ISO and the source code of its GPL parts. A person publishes the draft.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the code
+        run: |
+          git clone -q --depth 1 --branch "$TAG" "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" src
+          . src/brand.env
+          [ "$TAG" = "v$APP_VERSION" ] || { echo "The tag is $TAG but brand.env says $APP_VERSION"; exit 1; }
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build and compare with the tested ISO
+        run: docker run --rm --privileged -v "$PWD/src:/src" ubuntu:24.04 bash /src/release/build.sh
+      - name: Prepare the draft release
+        run: |
+          cd src/work/dist
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Bootopsy ${TAG#v}" --notes-file notes.md
+          for f in *; do [ "$f" = notes.md ] || gh release upload "$TAG" "$f" --clobber; done
+          gh release view "$TAG" --json isDraft,assets --jq '.isDraft, (.assets[] | "\(.name) \(.size)")'

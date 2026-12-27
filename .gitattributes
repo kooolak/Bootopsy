@@ -1,5 +1,5 @@
-# The build scripts run on Linux: keep LF on every system.
+# The build runs on Linux, so text keeps LF also when it is checked out on Windows.
 * text=auto eol=lf
 *.png binary
+*.gz binary
 *.woff2 binary
-*.pdf binary

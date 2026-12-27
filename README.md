@@ -49,7 +49,7 @@ One file per machine that opens in any browser and prints on A4: the verdict, ho
 
 ## Make the stick
 
-1. Download the ISO from this repository's Releases page.
+1. Download the `.iso` file from the [latest release](../../releases/latest).
 2. Put it on a USB stick of 2 GB or more. All three ways can also save reports:
    - [Rufus](https://rufus.ie), in ISO Image or DD Image mode. This erases the stick. For legacy BIOS machines, use DD Image mode.
    - [balenaEtcher](https://etcher.balena.io). This erases the stick. If Windows then offers to format it, say no.
@@ -95,6 +95,7 @@ python3 app/dev/fixture.py /tmp/laptop
 | `app/` | Go service: hardware readings, tests, reports |
 | `app/ui/` | interface, in Preact |
 | `image/` | live system, boot menu and ISO |
+| `release/` | builds a release from pinned inputs and compares it with the tested ISO |
 | `docs/make/` | draws the pictures on this page |
 | `brand.env` | the app's name and version |
 

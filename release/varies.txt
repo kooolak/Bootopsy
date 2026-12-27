@@ -1,0 +1,7 @@
+# Files that differ in every build, as whole-line patterns. None of them holds code.
+# Random ids that Ubuntu's packages create when they are installed:
+root/etc/nvme/host(id|nqn)
+root/var/lib/dbus/machine-id
+# Caches that record the time of the build:
+root/var/cache/fontconfig/[0-9a-f]+-le64\.cache-9
+root/var/cache/ldconfig/aux-cache

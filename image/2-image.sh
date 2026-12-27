@@ -11,14 +11,14 @@ COMP=${COMP:-"-comp xz -Xbcj x86"}
 KVER=$(ls "$BASE/usr/lib/modules" | head -1)
 
 # --- app binary ---------------------------------------------------------
-(cd "$HERE/../app" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/bench" .)
+(cd "$HERE/../app" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/bench" .)
 
 # --- live root filesystem -----------------------------------------------
 if mountpoint -q "$R/dev" || mountpoint -q "$BASE/dev"; then echo "still mounted: $R or $BASE" >&2; exit 1; fi
 rsync -a --delete --exclude='/proc/*' --exclude='/sys/*' --exclude='/dev/*' --exclude='/run/*' --exclude='/tmp/*' "$BASE/" "$R/"
-rsync -rlp "$HERE/files/" "$R/"
+rsync -rlp --chmod=D755,F644 "$HERE/files/" "$R/"; chmod 755 "$R/opt/bench/session"
 install -Dm755 "$WORK/bench" "$R/opt/bench/bench"
-cp "$HERE/../LICENSE" "$HERE/../THIRD_PARTY_NOTICES.md" "$R/opt/bench/"
+install -m644 "$HERE/../LICENSE" "$HERE/../THIRD_PARTY_NOTICES.md" "$R/opt/bench/"
 rsync -a --delete --chown=root:root "$WORK/chromium/chrome-linux/" "$R/opt/chromium/"
 find "$R/opt/chromium/locales" -type f ! -name 'en-US*' ! -name 'fa*' -delete
 chmod 4755 "$R/opt/chromium/chrome_sandbox"
@@ -55,6 +55,7 @@ done
 # Only the one that carries the boot stick's mount over is wanted here.
 find "${R:?}/usr/share/initramfs-tools/scripts/casper-bottom" -type f ! -name 05mountpoints -delete
 echo bench > "$R/etc/hostname"; printf '127.0.0.1 localhost bench\n' > "$R/etc/hosts"
+printf 'deb http://archive.ubuntu.com/ubuntu %s main restricted universe multiverse\n' noble noble-updates noble-security > "$R/etc/apt/sources.list"
 : > "$R/etc/fstab"; rm -f "$R/etc/resolv.conf"; : > "$R/etc/machine-id"
 in_root update-initramfs -u -k "$KVER" 2>&1 | tail -2
 umount -l "$R/dev" "$R/proc"; trap - EXIT
