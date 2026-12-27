@@ -7,7 +7,7 @@
 <a href="README.fa.md"><b>فارسی</b></a>
 </p>
 
-Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows and never writes to the internal drives. By Koolak, for IT teams that prepare, repair or hand over computers.
+Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows and never writes to the internal drives. By Kooolak, for IT teams that prepare, repair or hand over computers.
 
 ![The machine drawn in layers, every part coloured by its result](docs/overview.png)
 
