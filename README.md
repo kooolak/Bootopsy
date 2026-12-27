@@ -49,7 +49,7 @@ One file per machine that opens in any browser and prints on A4: the verdict, ho
 
 ## Make the stick
 
-1. Download the `.iso` file from the [latest release](../../releases/latest).
+1. Download the `.iso` file from the [latest release](../../releases/latest). **That one file is all you need.** The large `sources` file next to it is only there because of open-source licenses, so skip it.
 2. Put it on a USB stick of 2 GB or more. All three ways can also save reports:
    - [Rufus](https://rufus.ie), in ISO Image or DD Image mode. This erases the stick. For legacy BIOS machines, use DD Image mode.
    - [balenaEtcher](https://etcher.balena.io). This erases the stick. If Windows then offers to format it, say no.

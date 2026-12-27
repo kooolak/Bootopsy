@@ -43,9 +43,9 @@ cp "$WORK/packages.txt" "$D/$APP_ID-$APP_VERSION-packages.txt"
   cat <<N
 ## Which file do I need?
 
-**$APP_ID-$APP_VERSION.iso** is the app. [How to put it on a USB stick](https://github.com/kooolak/Bootopsy#make-the-stick)
+**Only \`$APP_ID-$APP_VERSION.iso\`.** That one file is the whole app. [How to put it on a USB stick](https://github.com/kooolak/Bootopsy#make-the-stick)
 
-The \`sources\` file is the source code of the Ubuntu packages in the ISO, as their licenses ask. You do not need it to use the app. \`SHA256SUMS.txt\` lets you check the downloads.
+You do not need the other files to use the app. The large \`sources\` file is the source code of the Ubuntu packages in the ISO, published because their licenses ask for it. \`SHA256SUMS.txt\` lets you check the downloads.
 N
 } > "$D/notes.md"
 ls -la "$D"
