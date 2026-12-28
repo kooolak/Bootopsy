@@ -31,7 +31,7 @@ A fixed "95 °C is too hot" is wrong for many laptops. Bootopsy reads the limits
 | **Processor** | Every core repeats a calculation whose answer was worked out in advance, cold and again hot. In between: full load, with temperature, speed and power |
 | **Memory** | Patterns written to all free memory and read back, with the address of the first error. Memtest86+ is in the start menu |
 | **Storage** | SMART health, wear, hours, link speed, read speed, a sample or a full read of the surface, the drive's own self-test |
-| **Graphics** | Intel and AMD: pictures whose every pixel is known in advance, cold and hot, video memory filled and read back, temperature under load. NVIDIA cards need their maker's driver and are reported as not tested |
+| **Graphics** | Intel, AMD and NVIDIA: pictures whose every pixel is known in advance, cold and hot, video memory filled and read back, temperature under load. With two graphics chips, each is tested by itself |
 | **Battery** | Capacity compared with new, charge cycles, a timed run on battery |
 | **By hand** | Display, keyboard, touchpad, speakers, microphone, camera, network and ports, one guided step at a time |
 
@@ -77,7 +77,9 @@ Reports go to the `HardwareReports` folder on the same stick or on another one. 
 - Quick tests say "Passed quick test", never "Healthy", and the report gives the share that was covered, such as 91% of memory or 6% of a drive.
 - The app cannot test the memory it is using. For all of it, run Memtest86+ from the start menu, with Secure Boot off.
 - Hardware errors that the processor logged and corrected by itself during a test are reported too.
-- The graphics test does not cover NVIDIA cards. The app says so instead of passing them.
+- NVIDIA cards run on Linux's free driver. From the GTX 16 and RTX 20 on they are tested at full speed. Older ones stay at their start-up speed, so wrong pictures and bad memory are found but heat is not tested, and the result says so.
+- Chips that only show a picture, as in many servers, have no 3D part to test. The app says so instead of passing them.
+- The graphics test has so far run only with software drawing and in an emulator, not on real cards.
 - Many AMD processors do not report their temperature limit. The app then shows the temperature and judges only the speed.
 - Some laptops do not report charge cycles, and some newer Intel cameras only work with their Windows driver.
 
@@ -89,7 +91,7 @@ On Ubuntu 24.04 with Go 1.25 or newer, Node.js 20 or newer, and about 15 GB free
 
 ```sh
 sudo apt install debootstrap squashfs-tools xorriso mtools dosfstools grub-common grub-pc-bin grub-efi-amd64-bin rsync binutils unzip curl
-sudo ./build.sh        # writes work/bootopsy-1.3.iso
+sudo ./build.sh        # writes work/bootopsy-1.4.1.iso
 ```
 
 To work on the app without the hardware, run it against a made-up laptop and open <http://127.0.0.1:8080>:

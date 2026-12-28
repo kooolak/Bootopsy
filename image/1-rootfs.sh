@@ -32,7 +32,7 @@ chroot "$R" apt-get update -q
 chroot "$R" apt-get install -y -q --no-install-recommends \
   initramfs-tools zstd linux-image-generic-hwe-24.04 linux-firmware firmware-sof-signed intel-microcode amd64-microcode casper \
   xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-legacy \
-  xinit x11-xserver-utils xinput xauth libgl1-mesa-dri libegl1 libgles2 \
+  xinit x11-xserver-utils xinput xauth libgl1-mesa-dri mesa-vulkan-drivers libegl1 libgles2 \
   libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
   libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libatspi2.0-0t64 libxshmfence1 fontconfig fonts-dejavu-core \
   alsa-utils alsa-ucm-conf alsa-topology-conf smartmontools nvme-cli hdparm dmidecode pciutils usbutils lm-sensors stress-ng \

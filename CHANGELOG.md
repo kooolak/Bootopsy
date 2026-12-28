@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1
+
+- The graphics test now covers NVIDIA cards too, with Linux's free driver and NVIDIA's own firmware. From the GTX 16 and RTX 20 on they run at full speed. Older ones stay at their low start-up speed, so wrong pictures and bad memory are found but heat is not tested, and the result says so.
+- Wrong pictures on an NVIDIA card ask for a second look in Windows, because the free driver can be the cause as well.
+- Old chips without OpenGL ES 3, such as Intel graphics from before 2011, older Radeons and the GeForce 6 and 7, get a test of their own.
+- In a computer with two graphics chips each is listed and tested by itself.
+- The app says why a card cannot be tested: no 3D part, no driver, or safe graphics.
+- Old Radeons and Intel Arc cards have nearly all of their video memory tested instead of 256 MB.
+
 ## 1.3
 
 - New graphics test for Intel and AMD chips: pictures whose every pixel is known in advance, cold and hot, video memory filled and read back, and the temperature under load. NVIDIA cards need their maker's driver, so for them the app says that they were not tested. A moving picture shows faults on the way to the screen.

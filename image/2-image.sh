@@ -24,16 +24,24 @@ rsync -a --delete --chown=root:root "$WORK/chromium/chrome-linux/" "$R/opt/chrom
 find "$R/opt/chromium/locales" -type f ! -name 'en-US*' ! -name 'fa*' -delete
 chmod 4755 "$R/opt/chromium/chrome_sandbox"
 
-# Firmware for servers, phones and ARM boards is not needed on PCs. NVIDIA cards run on
-# the plain framebuffer here, which needs none.
-for f in nvidia mrvl mellanox qcom netronome dpaa2 cxgb4 cxgb3 bnx2x qed liquidio asihpi meson rockchip imx cadence; do
+# Firmware for servers, phones and ARM boards is not needed on PCs.
+for f in mrvl mellanox qcom netronome dpaa2 cxgb4 cxgb3 bnx2x qed liquidio asihpi meson rockchip imx cadence; do
   rm -rf "${R:?}/usr/lib/firmware/$f"
 done
 # Wi-Fi: keep the two newest versions for each Intel chip; the driver wants a recent one.
 (cd "${R:?}/usr/lib/firmware/intel/iwlwifi" && ls *.ucode.zst | grep -E -- '-[0-9]+\.ucode\.zst$' | sed -E 's/-[0-9]+\.ucode\.zst$//' | sort -u | while read -r chip; do
   ls "$chip"-*.ucode.zst | grep -E "^$chip-[0-9]+\.ucode" | sort -V | head -n -2 | xargs -r rm --
 done)
+# NVIDIA: PC cards only, and of the two large firmware files the one this kernel tries first.
+# The small ones of the older release stay, because the newer release links to them.
+(cd "${R:?}/usr/lib/firmware/nvidia" && rm -rf tegra* gk20a gm20b gp10b gh100 gb100 gb102 && find . -name 'gsp-535.*' -delete)
 find "${R:?}/usr/lib/firmware" -xtype l -delete
+modinfo -F firmware "$R"/usr/lib/modules/*/kernel/drivers/gpu/drm/nouveau/nouveau.ko.zst | grep -vE 'gsp-535|tegra|/(gk20a|gm20b|gp10b|gh100|gb100|gb102)/' | while read -r f; do
+  [ -e "$R/usr/lib/firmware/$f.zst" ] || { echo "NVIDIA firmware is missing: $f" >&2; exit 1; }
+done
+# Of the Vulkan drivers only NVIDIA's free one: OpenGL runs on top of it from the GTX 16 on.
+find "${R:?}/usr/lib/x86_64-linux-gnu" -maxdepth 1 -name 'libvulkan_*.so' ! -name libvulkan_nouveau.so -delete
+find "${R:?}/usr/share/vulkan/icd.d" -type f ! -name 'nouveau_icd*' -delete
 # The interface is drawn on the CPU. The 3D drivers are only there for the graphics test.
 rm -f "${R:?}"/opt/chromium/libvk_swiftshader.so
 strip --strip-unneeded "$R/opt/chromium/chrome"

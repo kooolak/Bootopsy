@@ -9,18 +9,73 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 // gpuTool draws the test pictures. It is a program of its own, so that a
 // graphics driver that crashes cannot take the app with it.
 var gpuTool = "/opt/bench/gputest"
 
-// gpuDrivers are the kernel drivers whose 3D side is on the stick. NVIDIA's own
-// driver may not be passed on with it, and the free one cannot run most cards.
-var gpuDrivers = map[string]bool{"i915": true, "xe": true, "amdgpu": true, "radeon": true, "virtio-pci": true}
+// gpuDrivers are the kernel drivers whose 3D side is on the stick. NVIDIA cards
+// run on the free driver, nouveau.
+var gpuDrivers = map[string]bool{"i915": true, "xe": true, "amdgpu": true, "radeon": true, "nouveau": true, "virtio-pci": true}
+
+// ask puts one question to a graphics driver.
+func (g *GPU) ask(request uintptr, data unsafe.Pointer) bool {
+	f, err := os.OpenFile(g.Node, os.O_RDWR, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), request, uintptr(data))
+	return e == 0
+}
+
+// nouveau answers a DRM_NOUVEAU_GETPARAM question.
+func (g *GPU) nouveau(param uint64) uint64 {
+	q := [2]uint64{param}
+	if !g.ask(0xC0106440, unsafe.Pointer(&q)) {
+		return 0
+	}
+	return q[1]
+}
+
+// ownPower tells if an NVIDIA card runs NVIDIA's own firmware, which raises the clock
+// under load. Cards from Turing (GTX 16, RTX 20) on do, unless it failed to start.
+func ownPower(log, slot string) bool {
+	return strings.Contains(log, "nouveau "+slot+": gsp: RM version: ")
+}
+
+// kernelLog is everything the kernel still remembers since the start.
+func kernelLog() string {
+	b := make([]byte, 4<<20)
+	n, err := syscall.Klogctl(3, b)
+	if err != nil {
+		return ""
+	}
+	return string(b[:n])
+}
+
+// ownDriver adds what only the chip's driver tells.
+func (g *GPU) ownDriver() {
+	if g.Node == "" || fixture != "" {
+		return
+	}
+	switch g.Driver {
+	case "nouveau":
+		g.MemoryMB = int(g.nouveau(8) >> 20)
+		g.Slow = !ownPower(kernelLog(), g.Slot)
+	case "radeon":
+		var q [3]uint64 // shared memory, own memory, the part of it that the processor sees
+		if g.ask(0xC018645C, unsafe.Pointer(&q)) {
+			g.MemoryMB = int(q[1] >> 20)
+		}
+	}
+}
 
 // details adds what the kernel knows about a graphics chip.
 func (g *GPU) details(slot string) {
@@ -36,6 +91,12 @@ func (g *GPU) details(slot string) {
 	if v, ok := readInt(dev + "/mem_info_vram_total"); ok {
 		g.MemoryMB = int(v >> 20)
 	}
+	for _, f := range glob(dev + "/tile*/physical_vram_size_bytes") { // Intel Arc
+		if v, err := strconv.ParseInt(readStr(f), 0, 64); err == nil {
+			g.MemoryMB = int(v >> 20)
+		}
+	}
+	g.ownDriver()
 	for _, f := range glob(dev + "/hwmon/hwmon*/temp1_crit") {
 		if v, ok := readInt(f); ok && v >= 60000 && v <= 130000 {
 			g.LimitC = int(v / 1000)
@@ -63,6 +124,7 @@ type gpuStep struct {
 	Rate, RateMax           float64
 	Error                   string
 	Reset, Skewed, Software bool
+	Old                     bool
 }
 
 var gpuPhases = map[string]Text{
@@ -72,7 +134,7 @@ var gpuPhases = map[string]Text{
 	"again":  {"Drawing the known pictures again while hot", "کشیدن دوباره تصویرهای معلوم در حالت داغ"},
 }
 
-var gpuHang = regexp.MustCompile(`(?i)gpu hang|gpu reset|ring \S+ timeout|vm_l2_protection_fault|gpu fault detected`)
+var gpuHang = regexp.MustCompile(`(?i)gpu hang|gpu reset|ring \S+ timeout|vm_l2_protection_fault|gpu fault detected|xe \S+ .*(timedout job|engine reset|gt\d+: reset)|nouveau \S+ .*(gsp: rc |fifo: fault|errored|killed|sched_error)`)
 
 func testGPU(ctx context.Context, j *Job) {
 	var g *GPU
@@ -97,6 +159,9 @@ func testGPU(ctx context.Context, j *Job) {
 	if g.MemoryMB > 0 {
 		used, _ := readInt(dev + "/mem_info_vram_used")
 		mb = max((g.MemoryMB-int(used>>20))*9/10, 64)
+		if g.Driver == "nouveau" { // it does not say how much is in use
+			mb = max(g.MemoryMB*3/4, 32)
+		}
 		limit += time.Duration(g.MemoryMB/100) * time.Second
 	}
 	j.phase(0, "Starting the graphics chip", "روشن کردن تراشه گرافیک")
@@ -147,15 +212,20 @@ func testGPU(ctx context.Context, j *Job) {
 		j.Metrics["pixels"], j.Metrics["wrong"], j.Metrics["memWrong"], j.Metrics["memoryMB"] = s.Pixels, s.Wrong, s.MemWrong, s.MemoryMB
 		j.Metrics["idleTemp"], j.Metrics["maxTemp"], j.Metrics["tempLimit"] = idle, hottest, g.LimitC
 		j.Metrics["rate"], j.Metrics["rateMax"] = round1(s.Rate), round1(s.RateMax)
-		j.Verdict = judgeGPU(s, hang, hottest, g.LimitC)
+		j.Metrics["old"], j.Metrics["slow"] = s.Old, g.Slow
+		j.Verdict = judgeGPU(s, hang, hottest, g)
 	})
 }
 
 // judgeGPU turns the counts into a result. A wrong pixel is a fault. A hang may
-// be the driver's doing, so it asks for a second look.
-func judgeGPU(s gpuStep, hang bool, hottest float64, limit int) (v Verdict) {
+// be the driver's doing, so it asks for a second look. NVIDIA's free driver is
+// written without much help from the maker, so there wrong pixels do too.
+func judgeGPU(s gpuStep, hang bool, hottest float64, g *GPU) (v Verdict) {
 	v = Verdict{Level: "unknown", Reasons: []Text{}}
+	limit := g.LimitC
 	switch {
+	case (s.Wrong > 0 || s.MemWrong > 0) && g.Driver == "nouveau":
+		v.add("watch", "Wrong pictures: %d, wrong memory blocks: %d. The card is probably faulty, but its free Linux driver can also be the cause. Test it under load in Windows before you replace it.", "تصویر اشتباه: %d، بلوک حافظه اشتباه: %d. احتمالاً کارت خراب است، ولی درایور آزاد لینوکس هم می‌تواند علتش باشد. قبل از تعویض، در ویندوز زیر فشار امتحانش کنید.", s.Wrong, s.MemWrong)
 	case s.Wrong > 0 || s.MemWrong > 0:
 		if s.Wrong > 0 {
 			v.add("bad", "The graphics chip draws wrong pictures. It is faulty.", "تراشه گرافیک تصویر را اشتباه می‌کشد و خراب است.")
@@ -173,6 +243,9 @@ func judgeGPU(s gpuStep, hang bool, hottest float64, limit int) (v Verdict) {
 		v.add("unknown", "This chip's Linux driver gives results that cannot be judged.", "نتیجه درایور لینوکس این تراشه قابل قضاوت نیست.")
 	default:
 		v.add("ok", "%d million pixels and %d MB of video memory were correct, cold and hot.", "%d میلیون پیکسل و %d مگابایت حافظه گرافیک، سرد و داغ، درست بود.", s.Pixels/1e6, s.MemoryMB)
+	}
+	if v.Level == "ok" && g.Slow {
+		v.add("ok", "The free driver runs this card only at its low start-up speed, so full load and heat were not tested. Do that in Windows.", "درایور آزاد این کارت را فقط با سرعت پایین اولیه راه می‌اندازد، پس فشار کامل و دما تست نشد. آن را در ویندوز امتحان کنید.")
 	}
 	if limit > 0 && hottest >= float64(limit) {
 		v.add("watch", "The graphics chip reached %.0f °C, its own limit of %d °C. Check its fan and thermal paste.", "دمای تراشه گرافیک به %.0f درجه رسید که حد مجاز خودش (%d درجه) است. فن و خمیر حرارتی را چک کنید.", hottest, limit)

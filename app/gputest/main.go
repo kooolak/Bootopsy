@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type Line struct {
 	Error    string  `json:"error,omitempty"`    // the test could not run
 	Reset    bool    `json:"reset,omitempty"`    // the chip hung and was reset
 	Skewed   bool    `json:"skewed,omitempty"`   // always the same unexpected answer: the driver, not the chip
+	Old      bool    `json:"old,omitempty"`      // an old chip, tested with simpler drawing
 	Software bool    `json:"software,omitempty"` // drawn by the processor, so nothing was tested
 }
 
@@ -43,6 +45,9 @@ var out Line
 
 // fault makes the software renderer give wrong answers, to prove that they are caught.
 var fault bool
+
+// rough makes it divide the way many old chips do: times a rounded 1/61.
+var rough bool
 
 func say(step string, progress float64) {
 	out.Step, out.Progress = step, progress
@@ -338,6 +343,17 @@ func (t *test) found(i int) bool {
 	return differs != 0
 }
 
+// count adds up the wrong blocks of one pass. When every block is wrong although all
+// pictures so far, which lie in the same memory, were right, the driver gets the
+// pattern wrong and says nothing about the memory.
+func count(wrong, blocks int) {
+	if wrong > 1 && wrong == blocks && out.Wrong == 0 {
+		out.Skewed = true
+		return
+	}
+	out.MemWrong += int64(wrong)
+}
+
 // memory fills video memory with patterns and reads all of it back.
 func (t *test) memory(from, to float64, wantMB int, full bool) {
 	const each = 16 // MB per block of 2048 x 2048 numbers
@@ -390,16 +406,17 @@ func (t *test) memory(from, to float64, wantMB int, full bool) {
 			if glGetError() == outOfMemory || lost() {
 				return
 			}
+			wrong := 0
 			for i, b := range blocks {
 				bind(0, b)
 				glBeginQuery(anySamples, t.queries[0])
 				run(t.read, i, t.small)
 				glEndQuery(anySamples)
 				if t.found(0) {
-					out.MemWrong++
+					wrong++
 				}
 			}
-			if lost() {
+			if count(wrong, len(blocks)); lost() || out.Skewed {
 				return
 			}
 			out.MemoryMB = len(blocks) * each
@@ -412,7 +429,8 @@ func main() {
 	node, mb, full := os.Args[1], 0, os.Args[3] == "full"
 	mb, _ = strconv.Atoi(os.Args[2])
 	if node == "software" {
-		node, fault = "", len(os.Args) > 4 && os.Args[4] == "fault"
+		node, fault = "", slices.Contains(os.Args, "fault")
+		old, rough = slices.Contains(os.Args, "old"), slices.Contains(os.Args, "rough")
 	}
 	fail := func(err error) {
 		out.Error, out.Done = err.Error(), true
@@ -431,7 +449,17 @@ func main() {
 			return
 		}
 	}
-	t, err := prepare()
+	var t interface {
+		check(step string, from, to float64, d time.Duration)
+		memory(from, to float64, wantMB int, full bool)
+		heat(from, to float64, d time.Duration)
+	}
+	var err error
+	if out.Old = old; old {
+		t, err = prepareOld()
+	} else {
+		t, err = prepare()
+	}
 	if err != nil {
 		fail(err)
 	}

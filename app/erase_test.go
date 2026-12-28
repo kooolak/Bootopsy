@@ -163,8 +163,37 @@ func TestJudgeGPU(t *testing.T) {
 		{gpuStep{Software: true}, false, 0, "unknown"},
 		{gpuStep{Skewed: true}, false, 0, "unknown"},
 	} {
-		if v := judgeGPU(c.s, c.hang, c.temp, 100); v.Level != c.want {
+		if v := judgeGPU(c.s, c.hang, c.temp, &GPU{LimitC: 100}); v.Level != c.want {
 			t.Errorf("%+v: got %s", c, v.Level)
 		}
+	}
+}
+
+func TestJudgeNvidia(t *testing.T) {
+	g := &GPU{Driver: "nouveau", Slow: true}
+	if v := judgeGPU(gpuStep{Done: true, Pixels: 1e9}, false, 0, g); v.Level != "ok" || len(v.Reasons) != 2 {
+		t.Errorf("a card at start-up speed must say so: %+v", v)
+	}
+	if v := judgeGPU(gpuStep{Done: true, Wrong: 1}, false, 0, g); v.Level != "watch" {
+		t.Errorf("wrong pictures from the free driver are no proof: %+v", v)
+	}
+	for _, m := range []string{
+		"6,1,2,-;nouveau 0000:01:00.0: gsp: rc engn:00000001 chid:24 type:13 scope:1 part:233",
+		"3,1,2,-;nouveau 0000:01:00.0: fifo: fault 00 [VIRT_READ] at 0000000000000000",
+		"xe 0000:03:00.0: [drm] GT0: Timedout job: seqno=1",
+	} {
+		if !gpuHang.MatchString(m) {
+			t.Errorf("missed: %s", m)
+		}
+	}
+	if gpuHang.MatchString("nouveau 0000:01:00.0: DRM: VRAM: 6144 MiB") {
+		t.Error("start messages are no hang")
+	}
+}
+
+func TestOwnPower(t *testing.T) {
+	log := "<6>[ 5.1] nouveau 0000:01:00.0: NVIDIA TU117 (167000a1)\n<6>[ 5.3] nouveau 0000:01:00.0: gsp: RM version: 570.144\n"
+	if !ownPower(log, "0000:01:00.0") || ownPower(log, "0000:02:00.0") || ownPower("", "0000:01:00.0") {
+		t.Error("only the card whose firmware started runs at full speed")
 	}
 }

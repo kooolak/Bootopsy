@@ -93,6 +93,7 @@ type GPU struct {
 	Testable bool   `json:"testable"` // the stick has a 3D driver for it
 	MemoryMB int    `json:"memoryMB"` // its own memory, 0 if it shares the machine's
 	LimitC   int    `json:"limitC"`
+	Slow     bool   `json:"slow"` // its driver cannot raise the clock above the start-up speed
 }
 
 type Display struct {

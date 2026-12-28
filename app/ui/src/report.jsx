@@ -33,7 +33,7 @@ function method(p) {
   if (isHand(p.id)) return manual.value[p.id] ? manual.value[p.id].claimed ? T('Not run; technician\'s word', 'اجرا نشد؛ اعلام تکنسین') : T('Checked by hand', 'بررسی دستی') : none;
   if (p.id === 'battery') return !batteries().length ? T('Looked for, not found', 'جستجو شد، پیدا نشد') : batteries().some(b => finished('battery:' + b.name)) ? T('Battery\'s own data and a timed run', 'اطلاعات خود باتری و تست مصرف') : T('Battery\'s own data', 'اطلاعات خود باتری');
   if (p.id === 'cpu') { const j = finished('cpu:'); return j ? `${depth(j)}, ${clock(j.seconds)}` : none; }
-  if (p.id === 'gpu') { const all = inv.value.gpus.map(g => finished('gpu:' + g.slot)).filter(Boolean); return all.length ? all.map(j => `${depth(j)}, ${clock(j.seconds)}`).join('; ') : none; }
+  if (p.id === 'gpu') { const all = inv.value.gpus.map(g => finished('gpu:' + g.slot)).filter(Boolean); return all.length ? all.map(j => `${depth(j)}${j.metrics.slow ? T(', at start-up speed', '، با سرعت اولیه') : ''}, ${clock(j.seconds)}`).join('; ') : none; }
   if (p.id === 'ram') { const j = finished('ram:'), m = j?.metrics; return !j ? none : !m.gbps ? depth(j) : T(`${depth(j)}, ${m.coverage}% of memory, ${m.passes} ${m.passes === 1 ? 'pass' : 'passes'}`, `${depth(j)}، ${L(m.coverage + '%')} رم، ${L(m.passes)} دور`); }
   const d = disksOf(inv.value).map(x => finished('disk:' + x.name)).filter(Boolean);
   return d.length ? d.map(j => j.mode === 'full' ? T('Full test, whole drive', 'تست کامل، کل دیسک') : T(`Quick test, ${j.metrics.scannedPct ?? 0}% sample`, `تست سریع، نمونه ${L((j.metrics.scannedPct ?? 0) + '%')}`)).join(T('; ', '؛ ')) : T('Drive\'s own data only', 'فقط اطلاعات خود دیسک');

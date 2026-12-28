@@ -24,9 +24,9 @@ The ISO is a collection of separate programs. The app runs some of them as comma
 | Memtest86+ | GPL-2.0 |
 | smartmontools, stress-ng, dmidecode, pciutils, nvme-cli, alsa-utils, casper and other Ubuntu packages | mostly GPL, each as stated in its own notice |
 | X.Org server | MIT/X11 |
-| Mesa and LLVM, used by the graphics test | MIT, and Apache-2.0 with LLVM exceptions |
+| Mesa (with its NVIDIA drivers) and LLVM, used by the graphics test | MIT, and Apache-2.0 with LLVM exceptions |
 | [Chromium](https://www.chromium.org) | BSD-3-Clause, with third-party parts listed on its `chrome://credits` page |
-| Device firmware and processor microcode (`linux-firmware`, `intel-microcode`, `amd64-microcode`, `firmware-sof-signed`) | proprietary or free, redistributable without changes under each vendor's terms |
+| Device firmware and processor microcode (`linux-firmware`, `intel-microcode`, `amd64-microcode`, `firmware-sof-signed`) | proprietary or free, redistributable without changes under each vendor's terms. NVIDIA's license is in the image at `/usr/share/doc/linux-firmware-nvidia-graphics/copyright` |
 
 Each Ubuntu package's full notice is on the running system in `/usr/share/doc/<package>/copyright`. `LICENSES/packages.txt` in the ISO lists every package with its exact version and source package.
 

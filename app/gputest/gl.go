@@ -64,7 +64,24 @@ var (
 	glEndQuery         func(target uint32)
 	glGetQueryuiv      func(q, name uint32, v *uint32)
 	glResetStatus      func() uint32
+
+	// Only for old chips.
+	glUniform4f               func(l int32, x, y, z, w float32)
+	glTexImage2D              func(target uint32, level int32, internal uint32, w, h, border int32, format, kind uint32, data unsafe.Pointer)
+	glGenBuffers              func(n int32, b *uint32)
+	glBindBuffer              func(target, b uint32)
+	glBufferData              func(target uint32, size int, data unsafe.Pointer, use uint32)
+	glEnableVertexAttrib      func(i uint32)
+	glVertexAttribPointer     func(i uint32, size int32, kind, normal uint32, stride int32, offset uintptr)
+	glBindAttribLocation      func(p, i uint32, name string)
+	glGenRenderbuffers        func(n int32, r *uint32)
+	glBindRenderbuffer        func(target, r uint32)
+	glRenderbufferStorage     func(target, format uint32, w, h int32)
+	glFramebufferRenderbuffer func(target, attachment, kind, r uint32)
 )
+
+// old is set when the chip only knows OpenGL ES 2.
+var old bool
 
 const (
 	texture2D       = 0x0DE1
@@ -84,6 +101,8 @@ const (
 	anySamples      = 0x8C2F
 	queryResult     = 0x8866
 	outOfMemory     = 0x0505
+	arrayBuffer     = 0x8892
+	renderbuffer    = 0x8D41
 )
 
 func load() error {
@@ -118,6 +137,10 @@ func load() error {
 		"glCheckFramebufferStatus": &glCheckFramebuffer, "glViewport": &glViewport, "glEnable": &glEnable, "glDisable": &glDisable, "glBlendFunc": &glBlendFunc,
 		"glClear": &glClear, "glClearColor": &glClearColor, "glDrawArrays": &glDrawArrays, "glReadPixels": &glReadPixels, "glFinish": &glFinish, "glFlush": &glFlush,
 		"glGenQueries": &glGenQueries, "glBeginQuery": &glBeginQuery, "glEndQuery": &glEndQuery, "glGetQueryObjectuiv": &glGetQueryuiv,
+		"glUniform4f": &glUniform4f, "glTexImage2D": &glTexImage2D, "glGenBuffers": &glGenBuffers, "glBindBuffer": &glBindBuffer, "glBufferData": &glBufferData,
+		"glEnableVertexAttribArray": &glEnableVertexAttrib, "glVertexAttribPointer": &glVertexAttribPointer, "glBindAttribLocation": &glBindAttribLocation,
+		"glGenRenderbuffers": &glGenRenderbuffers, "glBindRenderbuffer": &glBindRenderbuffer, "glRenderbufferStorage": &glRenderbufferStorage,
+		"glFramebufferRenderbuffer": &glFramebufferRenderbuffer,
 	} {
 		purego.RegisterLibFunc(f, gl, name)
 	}
@@ -153,13 +176,22 @@ func open(node string) error {
 	ext := eglQueryString(dpy, 0x3055)
 	eglBindAPI(0x30A0) // OpenGL ES
 	var config uintptr
-	attrs := []int32{0x3040, 0x40, 0x3033, 0, 0x3038} // OpenGL ES 3, no surface needed
-	eglChooseConfig(dpy, &attrs[0], &config, 1, &n)
+	var ctx uintptr
+	version := int32(3)
+	if old {
+		version = 2
+	}
 	create := func(extra ...int32) uintptr {
-		a := append([]int32{0x3098, 3}, append(extra, 0x3038)...)
+		a := append([]int32{0x3098, version}, append(extra, 0x3038)...)
 		return eglCreateContext(dpy, config, 0, &a[0])
 	}
-	var ctx uintptr
+again:
+	kind := int32(0x40) // OpenGL ES 3
+	if version == 2 {
+		kind = 4
+	}
+	attrs := []int32{0x3040, kind, 0x3033, 0, 0x3038} // no surface needed
+	eglChooseConfig(dpy, &attrs[0], &config, 1, &n)
 	if strings.Contains(ext, "EGL_EXT_create_context_robustness") {
 		if ctx = create(0x30BF, 1, 0x3138, 0x31BF); ctx != 0 { // tells us when the chip had to be reset
 			if a := eglGetProcAddress("glGetGraphicsResetStatusEXT"); a != 0 {
@@ -170,8 +202,12 @@ func open(node string) error {
 	if ctx == 0 {
 		ctx = create()
 	}
+	if ctx == 0 && version == 3 {
+		version, old = 2, true
+		goto again
+	}
 	if ctx == 0 || eglMakeCurrent(dpy, 0, 0, ctx) == 0 {
-		return errors.New("this graphics chip or its driver has no OpenGL ES 3")
+		return errors.New("this graphics chip is too old, or its driver has no 3D")
 	}
 	if glResetStatus == nil {
 		glResetStatus = func() uint32 { return 0 }
@@ -186,6 +222,9 @@ func program(vertex, fragment string) (uint32, error) {
 	for kind, src := range map[uint32]string{0x8B31: vertex, 0x8B30: fragment} {
 		s := glCreateShader(kind)
 		b := []byte("#version 300 es\nprecision highp float; precision highp int; precision highp usampler2D; precision highp sampler2D;\n" + src)
+		if old {
+			b = []byte(oldShader(src))
+		}
 		n, ptr := int32(len(b)), &b[0]
 		glShaderSource(s, 1, &ptr, &n)
 		glCompileShader(s)
@@ -196,6 +235,10 @@ func program(vertex, fragment string) (uint32, error) {
 			return 0, fmt.Errorf("shader: %s", msg[:max(n, 0)])
 		}
 		glAttachShader(p, s)
+	}
+	if old {
+		glBindAttribLocation(p, 0, "at")
+		glBindAttribLocation(p, 1, "skin")
 	}
 	glLinkProgram(p)
 	var ok int32
