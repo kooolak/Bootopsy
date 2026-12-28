@@ -38,9 +38,10 @@ export function Machine({ parts, bare }) {
     ['keyboard', P(36, 98, zKeys + 12), 'l', 206, ''],
     ['sound', P(W - 10, 40, zKeys + 8), 'r', 232, ''],
     ['pointer', P(150, D - 24, zKeys + 10), 'l', 286, ''],
-    ['cpu', P(182, 78, zBoard + 16), 'r', 404, live.value?.cpuTemp ? L(Math.round(live.value.cpuTemp) + ' °C') : T(`${i.cpu.cores} ${i.cpu.cores === 1 ? 'core' : 'cores'}`, `${L(i.cpu.cores)} هسته`)],
+    ['gpu', P(243, 84, zBoard + 14), 'r', 384, ''],
+    ['cpu', P(182, 78, zBoard + 16), 'r', 438, live.value?.cpuTemp ? L(Math.round(live.value.cpuTemp) + ' °C') : T(`${i.cpu.cores} ${i.cpu.cores === 1 ? 'core' : 'cores'}`, `${L(i.cpu.cores)} هسته`)],
     ['ram', P(42, 120, zBoard + 14), 'l', 440, mb(i.memory.totalMB)],
-    ['disk', P(262, 150, zBoard + 14), 'r', 484, disks.length > 2 ? T(`${disks.length} drives`, `${L(disks.length)} دیسک`) : disks.map(d => gb(d.bytes)).join(' + ')],
+    ['disk', P(262, 150, zBoard + 14), 'r', 492, disks.length > 2 ? T(`${disks.length} drives`, `${L(disks.length)} دیسک`) : disks.map(d => gb(d.bytes)).join(' + ')],
     ['network', P(272, 40, zBoard + 12), 'r', 330, i.nics.some(n => n.kind === 'wifi') ? T('Wi-Fi', 'وای‌فای') + (i.nics.some(n => n.kind === 'ethernet') ? T(' and wired', ' و کابلی') : '') : i.nics.length ? T('Wired', 'کابلی') : T('Not detected', 'شناسایی نشد')],
     ['ports', P(12, D - 28, zBoard + 12), 'l', 368, ''],
     ['battery', P(30, 150, zBat + 18), 'l', 560, bat?.health != null ? L(Math.round(bat.health) + '%') + T(' of original', ' روز اول') : ''],
@@ -57,6 +58,7 @@ export function Machine({ parts, bare }) {
       <g class="fan"><ellipse cx={P(62, 50, zBoard + 12)[0]} cy={P(62, 50, zBoard + 7)[1]} rx={50} ry={21.5} fill="#14283B" /><ellipse cx={P(62, 50, zBoard + 12)[0]} cy={P(62, 50, zBoard + 13)[1]} rx={50} ry={21.5} fill="#3B5A78" /><ellipse cx={P(62, 50, zBoard + 12)[0]} cy={P(62, 50, zBoard + 13)[1]} rx={15} ry={6.5} fill="#14283B" /></g>
       <Box x={96} y={56} w={52} d={12} z={zBoard + 6} h={5} c="dark" />
       <Part id="cpu"><Box x={146} y={38} w={58} d={58} z={zBoard + 6} h={5} c="plate" /><Box x={155} y={47} w={40} d={40} z={zBoard + 11} h={6} c={c('cpu')} /></Part>
+      <Part id="gpu"><Box x={222} y={66} w={42} d={36} z={zBoard + 6} h={7} c={c('gpu')} /></Part>
       <Part id="ram">{Array.from({ length: sticks }, (_, n) => <Box x={36} y={108 + n * (sticks > 2 ? 14 : 26)} w={118} d={sticks > 2 ? 9 : 18} z={zBoard + 6} h={i.memory.slots[n]?.sizeMB || !i.memory.slots.length ? 9 : 2} c={i.memory.slots[n]?.sizeMB || !i.memory.slots.length ? c('ram') : 'dark'} />)}</Part>
       <Part id="disk">{(disks.length ? disks : [0]).slice(0, 2).map((_, n) => <Box x={182} y={116 + n * 36} w={92} d={26} z={zBoard + 6} h={8} c={disks.length ? c('disk') : 'dark'} />)}</Part>
       <Part id="ports">{[0, 1].map(n => <Box x={4} y={D - 44 + n * 22} w={18} d={14} z={zBoard + 6} h={7} c={c('ports')} />)}</Part>

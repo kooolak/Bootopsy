@@ -14,10 +14,14 @@ type Sample struct {
 	Watt float64 `json:"watt"`
 }
 
-// Job is one running or finished test. Kind: cpu, ram, disk, battery, smart.
+// Job is one running or finished test. Kind: cpu, ram, gpu, disk, battery, smart,
+// and erase, which only the erase page can add.
 type Job struct {
 	mu       sync.Mutex
 	serial   string         // of the drive that was tested
+	disk     Disk           // the drive to erase, as the person chose it
+	noStop   bool           // while a drive erases itself
+	Failed   bool           `json:"-"` // it could not run at all
 	Kind     string         `json:"kind"`
 	Target   string         `json:"target"`
 	Mode     string         `json:"mode"`  // quick, full
@@ -70,9 +74,31 @@ type Runner struct {
 var runner = &Runner{jobs: map[string]*Job{}}
 
 func (r *Runner) add(kind, target, mode, serial string) {
-	j := &Job{serial: serial, Kind: kind, Target: target, Mode: mode, State: "queued", Verdict: Verdict{"unknown", []Text{}}, Metrics: map[string]any{}}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.put(&Job{serial: serial, Kind: kind, Target: target, Mode: mode})
+}
+
+// erase adds the erasing of one drive, only if nothing else is running or waiting.
+func (r *Runner) erase(d Disk, mode string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.current != nil || len(r.queue) > 0 {
+		return false
+	}
+	r.put(&Job{serial: d.Serial, disk: d, Kind: "erase", Target: d.Name, Mode: mode})
+	return true
+}
+
+// erasing says whether a drive is being erased, countdown included.
+func (r *Runner) erasing() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.current != nil && r.current.Kind == "erase"
+}
+
+func (r *Runner) put(j *Job) { // r.mu held
+	j.State, j.Verdict, j.Metrics = "queued", Verdict{"unknown", []Text{}}, map[string]any{}
 	if old := r.jobs[j.key()]; old != nil {
 		if s := old.snapshot().State; s == "running" || s == "queued" {
 			return
@@ -103,6 +129,10 @@ func (r *Runner) next() { // r.mu held
 			testRAM(ctx, j)
 		case "disk":
 			testDisk(ctx, j)
+		case "gpu":
+			testGPU(ctx, j)
+		case "erase":
+			eraseDisk(ctx, j)
 		case "battery":
 			testBattery(ctx, j)
 		case "smart":
@@ -114,10 +144,10 @@ func (r *Runner) next() { // r.mu held
 			case ctx.Err() != nil:
 				j.State, j.Phase = "stopped", Text{"Stopped", "متوقف شد"}
 				// Errors found before the stop still count.
-				if j.Verdict.Level != "bad" {
+				if j.Verdict.Level != "bad" && j.Kind != "erase" {
 					j.Verdict = Verdict{"unknown", []Text{{"The test was stopped before it finished.", "تست پیش از پایان متوقف شد."}}}
 				}
-			case j.Verdict.Level == "bad":
+			case j.Verdict.Level == "bad" || j.Failed:
 				j.State, j.Progress = "failed", 1
 			default:
 				j.State, j.Progress = "done", 1
@@ -164,7 +194,10 @@ func (r *Runner) stop(key string) {
 	}
 	r.queue = keep
 	if c := r.current; c != nil && (key == "" || c.key() == key) {
-		c.cancel()
+		busy := false
+		if c.set(func() { busy = c.noStop }); !busy {
+			c.cancel()
+		}
 	}
 }
 

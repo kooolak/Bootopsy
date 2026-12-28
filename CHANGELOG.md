@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3
+
+- New graphics test for Intel and AMD chips: pictures whose every pixel is known in advance, cold and hot, video memory filled and read back, and the temperature under load. NVIDIA cards need their maker's driver, so for them the app says that they were not tested. A moving picture shows faults on the way to the screen.
+- New page to erase an internal drive before a machine changes hands. NVMe drives erase themselves; others are overwritten in full. The result is read back and goes into the report.
+- Erasing is locked in a normal start. It needs its own entry in the start menu, the end of the drive's serial number typed in, a button held for three seconds and a 15-second countdown. USB drives, the stick itself and drives in use are never erased, and only one drive at a time.
+- The report names virtual machines in the machine's type for laptops too, and fits narrow screens.
+- A devices.csv from an older version is kept as it is, and a new list is started beside it when the columns differ.
+- The machine cannot be shut down or restarted from the app while a drive is being erased.
+
 ## 1.2.1
 
 - Battery test: the steady load now runs for the whole test. It stopped after 3 seconds (10 in the full test), so the estimated runtime of earlier versions was too long.

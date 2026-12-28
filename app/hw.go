@@ -86,8 +86,13 @@ type Battery struct {
 }
 
 type GPU struct {
-	Name   string `json:"name"`
-	Driver string `json:"driver"`
+	Name     string `json:"name"`
+	Driver   string `json:"driver"`
+	Slot     string `json:"slot"`
+	Node     string `json:"-"`        // the device file to draw with
+	Testable bool   `json:"testable"` // the stick has a 3D driver for it
+	MemoryMB int    `json:"memoryMB"` // its own memory, 0 if it shares the machine's
+	LimitC   int    `json:"limitC"`
 }
 
 type Display struct {
@@ -424,7 +429,9 @@ func readGPUs() []GPU {
 		if strings.Count(slot, ":") == 1 {
 			slot = "0000:" + slot // lspci leaves out the usual domain
 		}
-		out = append(out, GPU{Name: vendor + " " + name, Driver: linkBase("/sys/bus/pci/devices/" + slot + "/driver")})
+		g := GPU{Name: vendor + " " + name, Driver: linkBase("/sys/bus/pci/devices/" + slot + "/driver")}
+		g.details(slot)
+		out = append(out, g)
 	}
 	return out
 }

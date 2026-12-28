@@ -20,6 +20,8 @@ type Target struct {
 	Own   bool    `json:"own"` // on the stick the app started from
 }
 
+const csvHead = "\uFEFFDate,Asset tag,Technician,Maker,Model,Serial number,Processor,Memory (GB),Storage,Battery health (%),Battery cycles,Result,Notes,Report SHA-256\r\n"
+
 const reportLabel = "HWREPORTS"
 
 // saveTargets lists writable partitions on USB sticks only. Internal disks are
@@ -112,6 +114,9 @@ func writeReport(dir, html string, data json.RawMessage, row []string) (path, su
 	}
 	// One line per machine, so a batch opens as a single table in Excel.
 	list := filepath.Join(base, "devices.csv")
+	for n := 2; !sameColumns(list); n++ { // a list from an older version keeps its own columns
+		list = filepath.Join(base, "devices-"+strconv.Itoa(n)+".csv")
+	}
 	_, statErr := os.Stat(list)
 	f, err := os.OpenFile(list, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -119,7 +124,7 @@ func writeReport(dir, html string, data json.RawMessage, row []string) (path, su
 	}
 	defer f.Close()
 	if statErr != nil {
-		f.WriteString("\uFEFFDate,Asset tag,Technician,Maker,Model,Serial number,Processor,Memory (GB),Storage,Battery health (%),Battery cycles,Result,Notes,Report SHA-256\r\n")
+		f.WriteString(csvHead)
 	}
 	for i, c := range row { // keep Excel from running text as a formula
 		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
@@ -137,6 +142,11 @@ func writeReport(dir, html string, data json.RawMessage, row []string) (path, su
 		return "", "", err
 	}
 	return "HardwareReports/" + name + ".html", sum, nil
+}
+
+func sameColumns(list string) bool {
+	b, err := os.ReadFile(list)
+	return err != nil || len(b) == 0 || strings.HasPrefix(string(b), csvHead)
 }
 
 func writeSync(path string, b []byte) error {

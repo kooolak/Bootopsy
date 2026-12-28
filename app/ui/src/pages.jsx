@@ -4,7 +4,7 @@ import { Icon, Section, Specs, Split } from './ui.jsx';
 import { reportHTML, reportData, reportRow } from './report.jsx';
 
 export function JobBar({ k, quick, full, quickLabel = T('Quick test', 'تست سریع'), fullLabel = T('Full test', 'تست کامل') }) {
-  const j = jobs.value[k], [kind, target] = k.split(':');
+  const j = jobs.value[k], at = k.indexOf(':'), kind = k.slice(0, at), target = k.slice(at + 1);
   if (j?.state === 'running' || j?.state === 'queued') return <div class="jobbar">
     <div class="meter"><i style={{ width: j.progress * 100 + '%' }} /></div>
     <p><b>{j.state === 'queued' ? T('Waiting for the current test to finish', 'منتظر تمام شدن تست قبلی') : tx(j.phase)}</b><span>{L(Math.round(j.progress * 100) + '%')}</span><span>{clock(j.seconds)}</span>{j.metrics.etaSec > 0 && <span>{T(<>about {clock(j.metrics.etaSec)} left</>, <>حدود {clock(j.metrics.etaSec)} مانده</>)}</span>}</p>
@@ -15,7 +15,7 @@ export function JobBar({ k, quick, full, quickLabel = T('Quick test', 'تست س
     <p class="muted">{j ? (j.state === 'stopped' ? T('The last test was stopped before it finished.', 'تست قبلی پیش از پایان متوقف شد.') : T(`The last test took ${clock(j.seconds)}.`, `آخرین تست ${clock(j.seconds)} طول کشید.`)) : [quick, full].filter(Boolean).join(' ')}</p></div>;
 }
 
-function Line({ data, unit, max, min = 0, label, warn }) {
+export function Line({ data, unit, max, min = 0, label, warn }) {
   if (data.length < 2) return null;
   const w = 460, h = 130, t0 = data[0][0], t1 = data.at(-1)[0] || 1;
   const X = t => 34 + (t - t0) / Math.max(t1 - t0, 1) * (w - 40), Y = v => h - 16 - (v - min) / (max - min) * (h - 26);

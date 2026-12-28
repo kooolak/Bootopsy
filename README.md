@@ -7,7 +7,7 @@
 <a href="README.fa.md"><b>فارسی</b></a>
 </p>
 
-Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows and never writes to the internal drives. By Kooolak, for IT teams that prepare, repair or hand over computers.
+Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows, and in a normal start it never writes to the internal drives. By Kooolak, for IT teams that prepare, repair or hand over computers.
 
 ![The machine drawn in layers, every part coloured by its result](docs/overview.png)
 
@@ -31,6 +31,7 @@ A fixed "95 °C is too hot" is wrong for many laptops. Bootopsy reads the limits
 | **Processor** | Every core repeats a calculation whose answer was worked out in advance, cold and again hot. In between: full load, with temperature, speed and power |
 | **Memory** | Patterns written to all free memory and read back, with the address of the first error. Memtest86+ is in the start menu |
 | **Storage** | SMART health, wear, hours, link speed, read speed, a sample or a full read of the surface, the drive's own self-test |
+| **Graphics** | Intel and AMD: pictures whose every pixel is known in advance, cold and hot, video memory filled and read back, temperature under load. NVIDIA cards need their maker's driver and are reported as not tested |
 | **Battery** | Capacity compared with new, charge cycles, a timed run on battery |
 | **By hand** | Display, keyboard, touchpad, speakers, microphone, camera, network and ports, one guided step at a time |
 
@@ -40,6 +41,16 @@ A fixed "95 °C is too hot" is wrong for many laptops. Bootopsy reads the limits
 </table>
 
 The interface is in English and [Persian](docs/overview-fa.png). The pictures show a made-up laptop.
+
+## Erase a drive before handover
+
+The app can also erase an internal drive before a machine changes hands. **An erased drive cannot be recovered**, so this is locked in a normal start and takes several steps on purpose:
+
+1. Start the machine from the stick with its own menu entry, **Start with drive erasing unlocked**.
+2. Choose one drive and type the end of its serial number.
+3. Hold a button for three seconds. A 15-second countdown follows, in which you can still cancel.
+
+NVMe drives erase themselves where they support it; others are overwritten in full. The result is read back and goes into the report. USB drives, the stick itself and drives in use are never erased, and only one drive is erased at a time.
 
 ## A report worth filing
 
@@ -66,6 +77,7 @@ Reports go to the `HardwareReports` folder on the same stick or on another one. 
 - Quick tests say "Passed quick test", never "Healthy", and the report gives the share that was covered, such as 91% of memory or 6% of a drive.
 - The app cannot test the memory it is using. For all of it, run Memtest86+ from the start menu, with Secure Boot off.
 - Hardware errors that the processor logged and corrected by itself during a test are reported too.
+- The graphics test does not cover NVIDIA cards. The app says so instead of passing them.
 - Many AMD processors do not report their temperature limit. The app then shows the temperature and judges only the speed.
 - Some laptops do not report charge cycles, and some newer Intel cameras only work with their Windows driver.
 
@@ -73,11 +85,11 @@ Version 1.0 has run on a real Lenovo IdeaPad 3 15ITL6. Later versions have been 
 
 ## Build it
 
-On Ubuntu 24.04 with Go 1.24 or newer, Node.js 20 or newer, and about 15 GB free:
+On Ubuntu 24.04 with Go 1.25 or newer, Node.js 20 or newer, and about 15 GB free:
 
 ```sh
 sudo apt install debootstrap squashfs-tools xorriso mtools dosfstools grub-common grub-pc-bin grub-efi-amd64-bin rsync binutils unzip curl
-sudo ./build.sh        # writes work/bootopsy-1.2.1.iso
+sudo ./build.sh        # writes work/bootopsy-1.3.iso
 ```
 
 To work on the app without the hardware, run it against a made-up laptop and open <http://127.0.0.1:8080>:
@@ -93,13 +105,14 @@ python3 app/dev/fixture.py /tmp/laptop
 | Folder | Contents |
 | --- | --- |
 | `app/` | Go service: hardware readings, tests, reports |
+| `app/gputest/` | the graphics test, a program of its own |
 | `app/ui/` | interface, in Preact |
 | `image/` | live system, boot menu and ISO |
 | `release/` | builds a release from pinned inputs and compares it with the tested ISO |
 | `docs/make/` | draws the pictures on this page |
 | `brand.env` | the app's name and version |
 
-The rules for "needs a look" and "faulty" are in `app/cpuprofile.go` for processors, `app/disk.go` for drives and `app/hw.go` for batteries. See [CHANGELOG.md](CHANGELOG.md) for what is new.
+The rules for "needs a look" and "faulty" are in `app/cpuprofile.go` for processors, `app/disk.go` for drives, `app/gpu.go` for graphics and `app/hw.go` for batteries. The rules that guard erasing are in `app/erase.go`. See [CHANGELOG.md](CHANGELOG.md) for what is new.
 
 ## License
 

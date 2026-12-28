@@ -95,7 +95,10 @@ func main() {
 		for _, b := range inv.Batteries {
 			known["battery:"+b.Name] = true
 		}
-		known["cpu:"], known["ram:"] = true, true
+		for _, g := range inv.GPUs {
+			known["gpu:"+g.Slot] = g.Testable
+		}
+		known["cpu:"], known["ram:"] = true, true // erasing is not a test and has its own door below
 		for _, j := range q {
 			if known[j.Kind+":"+j.Target] {
 				runner.add(j.Kind, j.Target, j.Mode, serial[j.Kind+":"+j.Target])
@@ -130,6 +133,44 @@ func main() {
 		}
 		reply(w, map[string]any{"peak": peak})
 	})
+	mux.HandleFunc("GET /api/erase", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"allowed": eraseAllowed(), "drives": eraseTargets()})
+	})
+	post("/api/erase/ask", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct{ Target string }
+		dec.Decode(&q)
+		key, err := eraseRequests.ask(q.Target, eraseAllowed(), getInventory(true).Disks, bootDisk(), time.Now())
+		if err != nil {
+			replyErr(w, err)
+			return
+		}
+		reply(w, map[string]string{"key": key})
+	})
+	post("/api/erase/confirm", func(w http.ResponseWriter, dec *json.Decoder) {
+		var q struct {
+			Key, Typed string
+			Sure, Full bool
+		}
+		dec.Decode(&q)
+		if fixture != "" {
+			replyErr(w, errLocked)
+			return
+		}
+		d, err := eraseRequests.confirm(q.Key, q.Typed, q.Sure, eraseAllowed(), getInventory(true).Disks, bootDisk(), time.Now())
+		if err != nil {
+			replyErr(w, err)
+			return
+		}
+		if len(readBatteries()) > 0 && !acOnline() {
+			replyErr(w, Text{"Connect the charger first.", "اول شارژر را وصل کنید."})
+			return
+		}
+		if !runner.erase(d, map[bool]string{true: "full", false: "quick"}[q.Full]) {
+			replyErr(w, Text{"A test is running. Wait for it to finish, or stop it.", "یک تست در حال اجراست. صبر کنید تمام شود یا متوقفش کنید."})
+			return
+		}
+		replyErr(w, nil)
+	})
 	mux.HandleFunc("GET /api/wifi", func(w http.ResponseWriter, r *http.Request) { reply(w, scanWifi()) })
 	mux.HandleFunc("GET /api/targets", func(w http.ResponseWriter, r *http.Request) { reply(w, saveTargets()) })
 	post("/api/save", func(w http.ResponseWriter, dec *json.Decoder) {
@@ -153,6 +194,10 @@ func main() {
 		var q struct{ Action string }
 		dec.Decode(&q)
 		arg := map[string]string{"off": "poweroff", "reboot": "reboot", "firmware": "reboot"}[q.Action]
+		if runner.erasing() {
+			replyErr(w, Text{"A drive is being erased. Stop that first.", "یک دیسک در حال پاک شدن است. اول آن را متوقف کنید."})
+			return
+		}
 		if arg == "" || fixture != "" {
 			replyErr(w, nil)
 			return

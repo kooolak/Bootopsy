@@ -34,7 +34,7 @@ export async function poll() {
     const was = jobs.value;
     live.value = d.live; jobs.value = d.jobs; version.value = d.version;
     // SMART numbers can change after a disk test.
-    for (const k in d.jobs) if (/^(disk|smart)/.test(k) && was[k]?.state === 'running' && d.jobs[k].state !== 'running') loadInventory(true);
+    for (const k in d.jobs) if (/^(disk|smart|erase)/.test(k) && was[k]?.state === 'running' && d.jobs[k].state !== 'running') loadInventory(true);
   } catch { /* the service restarts by itself */ }
 }
 
@@ -51,15 +51,19 @@ const note = both => ({ level: 'unknown', both, get text() { return tx(both); } 
 const RANK = { unknown: 0, ok: 1, watch: 2, bad: 3 };
 
 export const disksOf = i => i.disks.filter(d => d.kind !== 'usb' && !d.boot);
+// Graphics chips that the stick can test. The others are checked by eye.
+export const gpusOf = i => i.gpus.filter(g => g.testable);
 const jobsOf = {
+  gpu: i => gpusOf(i).map(g => 'gpu:' + g.slot),
   battery: i => i.batteries.map(b => 'battery:' + b.name),
   cpu: () => ['cpu:'], ram: () => ['ram:'],
-  disk: i => disksOf(i).flatMap(d => ['disk:' + d.name, 'smart:' + d.name]),
+  disk: i => disksOf(i).flatMap(d => ['disk:' + d.name, 'smart:' + d.name, ...(jobs.value['erase:' + d.name]?.verdict.level === 'bad' ? ['erase:' + d.name] : [])]),
 };
-const needed = { cpu: () => ['cpu:'], ram: () => ['ram:'], disk: i => disksOf(i).map(d => 'disk:' + d.name) };
+const needed = { gpu: i => gpusOf(i).map(g => 'gpu:' + g.slot), cpu: () => ['cpu:'], ram: () => ['ram:'], disk: i => disksOf(i).map(d => 'disk:' + d.name) };
+export const isHand = id => HANDS.includes(id) || id === 'gpu' && !gpusOf(inv.value).length;
 export const HANDS = ['display', 'keyboard', 'pointer', 'sound', 'mic', 'camera', 'network', 'ports'];
 
-export const NAMES = words(() => ({ battery: T('Battery', 'باتری'), cpu: T('Processor', 'پردازنده'), ram: T('Memory', 'رم'), disk: T('Storage', 'دیسک'), display: T('Display', 'نمایشگر'), keyboard: T('Keyboard', 'کیبورد'), pointer: T('Touchpad and mouse', 'تاچ‌پد و موس'), sound: T('Speakers', 'اسپیکر'), mic: T('Microphone', 'میکروفون'), camera: T('Camera', 'وبکم'), network: T('Network', 'شبکه'), ports: T('Ports', 'پورت‌ها') }));
+export const NAMES = words(() => ({ battery: T('Battery', 'باتری'), cpu: T('Processor', 'پردازنده'), ram: T('Memory', 'رم'), gpu: T('Graphics', 'گرافیک'), disk: T('Storage', 'دیسک'), display: T('Display', 'نمایشگر'), keyboard: T('Keyboard', 'کیبورد'), pointer: T('Touchpad and mouse', 'تاچ‌پد و موس'), sound: T('Speakers', 'اسپیکر'), mic: T('Microphone', 'میکروفون'), camera: T('Camera', 'وبکم'), network: T('Network', 'شبکه'), ports: T('Ports', 'پورت‌ها') }));
 
 // With several drives, joins each drive's messages into one that starts with its name.
 const byDrive = (reasons, drives) => [...new Set(reasons.map(r => r.disk))].map(k => {
@@ -74,8 +78,8 @@ export const parts = computed(() => {
   const i = inv.value;
   if (!i) return [];
   const js = jobs.value, m = manual.value, bats = live.value?.batteries ?? i.batteries;
-  const has = { battery: bats.length || i.system.laptop, camera: i.cameras.length || i.system.laptop, sound: true, mic: true };
-  return ['battery', 'cpu', 'ram', 'disk', ...HANDS].filter(k => has[k] ?? true).map(id => {
+  const has = { battery: bats.length || i.system.laptop, gpu: i.gpus.length, camera: i.cameras.length || i.system.laptop, sound: true, mic: true };
+  return ['battery', 'cpu', 'ram', 'gpu', 'disk', ...HANDS].filter(k => has[k] ?? true).map(id => {
     let level = 'unknown', reasons = [], busy = '';
     const take = (v, name) => { if (RANK[v.level] > RANK[level]) level = v.level; reasons.push(...v.reasons.map(both => ({ level: v.level, disk: name, both, get text() { return tx(both); } }))); };
     if (id === 'battery') { bats.forEach(b => take(b.verdict)); if (!bats.length) take({ level: 'watch', reasons: [NO_BATTERY] }); }
@@ -89,6 +93,7 @@ export const parts = computed(() => {
       else take(j.verdict, id === 'disk' && j.target);
     }
     if (m[id]) take({ level: m[id].result, reasons: [m[id].text] });
+    if (id === 'gpu' && gpusOf(i).length) i.gpus.filter(g => !g.testable).forEach(g => reasons.push(note(TT(`${g.name} cannot be tested here; check it in Windows.`, `${L(g.name)} اینجا قابل تست نیست؛ در ویندوز امتحانش کنید.`))));
     if (id === 'camera' && !i.cameras.length && !m.camera) reasons.push(note(TT('No camera was detected.', 'وبکمی شناسایی نشد.')));
     const todo = (needed[id]?.(i) ?? []).some(k => !['done', 'failed'].includes(js[k]?.state));
     if (level === 'ok' && todo) level = 'unknown';
@@ -118,6 +123,7 @@ export const start = list => api('start', list).then(poll);
 export const stop = key => api('stop', { key: key ?? '' }).then(poll);
 export const startAll = mode => start([
   { kind: 'cpu', target: '', mode }, { kind: 'ram', target: '', mode },
+  ...gpusOf(inv.value).map(g => ({ kind: 'gpu', target: g.slot, mode })),
   ...disksOf(inv.value).flatMap(d => [{ kind: 'disk', target: d.name, mode }, ...(mode === 'full' ? [{ kind: 'smart', target: d.name, mode }] : [])]),
 ]);
 // A result given without running the test is kept, but as a note and never as a pass.
@@ -128,7 +134,7 @@ export function mark(id, result, text, tested = true) {
   if (guided.value) nextHand(id);
 }
 export function nextHand(from) {
-  const ids = parts.value.map(p => p.id).filter(p => HANDS.includes(p));
+  const ids = parts.value.map(p => p.id).filter(isHand);
   const next = ids.slice(ids.indexOf(from) + 1)[0];
   if (next) route.value = next; else { guided.value = false; route.value = 'report'; }
 }

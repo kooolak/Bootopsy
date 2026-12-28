@@ -9,6 +9,7 @@ The MIT license in `LICENSE` covers this project's own code. The parts below bel
 | [Preact](https://preactjs.com) | interface | MIT |
 | [Estedad](https://github.com/aminabedi68/Estedad) | typeface | SIL Open Font License 1.1 |
 | [Go standard library and runtime](https://go.dev) | compiled into the app | BSD-3-Clause |
+| [purego](https://github.com/ebitengine/purego) | compiled into the graphics test | Apache-2.0, full text in `/usr/share/common-licenses/Apache-2.0` on the running system |
 | [esbuild](https://esbuild.github.io) | build tool only, not shipped | MIT |
 
 ## In the ISO
@@ -23,6 +24,7 @@ The ISO is a collection of separate programs. The app runs some of them as comma
 | Memtest86+ | GPL-2.0 |
 | smartmontools, stress-ng, dmidecode, pciutils, nvme-cli, alsa-utils, casper and other Ubuntu packages | mostly GPL, each as stated in its own notice |
 | X.Org server | MIT/X11 |
+| Mesa and LLVM, used by the graphics test | MIT, and Apache-2.0 with LLVM exceptions |
 | [Chromium](https://www.chromium.org) | BSD-3-Clause, with third-party parts listed on its `chrome://credits` page |
 | Device firmware and processor microcode (`linux-firmware`, `intel-microcode`, `amd64-microcode`, `firmware-sof-signed`) | proprietary or free, redistributable without changes under each vendor's terms |
 

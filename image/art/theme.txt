@@ -10,7 +10,7 @@ terminal-font: "Unifont Regular 16"
   left = 48
   top = 150
   width = 720
-  height = 330
+  height = 370
   item_font = "Unifont Regular 16"
   selected_item_font = "Unifont Regular 16"
   item_color = "#CFE0F0"

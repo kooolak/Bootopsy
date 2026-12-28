@@ -11,13 +11,14 @@ COMP=${COMP:-"-comp xz -Xbcj x86"}
 KVER=$(ls "$BASE/usr/lib/modules" | head -1)
 
 # --- app binary ---------------------------------------------------------
-(cd "$HERE/../app" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/bench" .)
+(cd "$HERE/../app" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/bench" .
+  CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$WORK/gputest" ./gputest)
 
 # --- live root filesystem -----------------------------------------------
 if mountpoint -q "$R/dev" || mountpoint -q "$BASE/dev"; then echo "still mounted: $R or $BASE" >&2; exit 1; fi
 rsync -a --delete --exclude='/proc/*' --exclude='/sys/*' --exclude='/dev/*' --exclude='/run/*' --exclude='/tmp/*' "$BASE/" "$R/"
 rsync -rlp --chmod=D755,F644 "$HERE/files/" "$R/"; chmod 755 "$R/opt/bench/session"
-install -Dm755 "$WORK/bench" "$R/opt/bench/bench"
+install -Dm755 "$WORK/bench" "$R/opt/bench/bench"; install -m755 "$WORK/gputest" "$R/opt/bench/gputest"
 install -m644 "$HERE/../LICENSE" "$HERE/../THIRD_PARTY_NOTICES.md" "$R/opt/bench/"
 rsync -a --delete --chown=root:root "$WORK/chromium/chrome-linux/" "$R/opt/chromium/"
 find "$R/opt/chromium/locales" -type f ! -name 'en-US*' ! -name 'fa*' -delete
@@ -33,8 +34,8 @@ done
   ls "$chip"-*.ucode.zst | grep -E "^$chip-[0-9]+\.ucode" | sort -V | head -n -2 | xargs -r rm --
 done)
 find "${R:?}/usr/lib/firmware" -xtype l -delete
-# The interface is drawn on the CPU, so the 3D drivers and their compiler go too.
-rm -f "${R:?}"/usr/lib/x86_64-linux-gnu/libLLVM* "${R:?}"/usr/lib/x86_64-linux-gnu/libgallium* "${R:?}"/opt/chromium/libvk_swiftshader.so
+# The interface is drawn on the CPU. The 3D drivers are only there for the graphics test.
+rm -f "${R:?}"/opt/chromium/libvk_swiftshader.so
 strip --strip-unneeded "$R/opt/chromium/chrome"
 
 mount --bind /dev "$R/dev"; mount -t proc proc "$R/proc"
