@@ -5,3 +5,6 @@ root/var/lib/dbus/machine-id
 # Caches that record the time of the build:
 root/var/cache/fontconfig/[0-9a-f]+-le64\.cache-9
 root/var/cache/ldconfig/aux-cache
+# An empty folder that Chromium makes when it is run in the build folder, as for the tested 1.4.2.
+# Only the folder itself: a file inside it still stops the release.
+root/opt/chromium/extensions
