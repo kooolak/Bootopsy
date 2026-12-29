@@ -9,7 +9,9 @@
 
 Plug it in, start the machine from it, press one button. Bootopsy runs without the installed Windows, and in a normal start it never writes to the internal drives. By Kooolak, for IT teams that prepare, repair or hand over computers.
 
-![The machine drawn in layers, every part coloured by its result](docs/overview.png)
+![One press tests the processor, memory, graphics and storage, colours every part by its result and ends in a report](docs/demo.gif)
+
+<p align="center"><sub>The app's own interface with a made-up laptop and results, sped up. On a real machine the automatic quick tests take a few minutes.</sub></p>
 
 ## It knows the machine it is testing
 
