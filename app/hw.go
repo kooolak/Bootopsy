@@ -205,6 +205,14 @@ func readSystem() System {
 		}
 		s.Product = v
 	}
+	// Desktops often leave the system maker and model empty ("To be filled by
+	// O.E.M."); their real identity is the motherboard, so show that instead.
+	if s.Product == "" {
+		s.Product = dmi("board_name")
+	}
+	if s.Vendor == "" {
+		s.Vendor = dmi("board_vendor")
+	}
 	if s.Serial == "" {
 		s.Serial = dmi("board_serial")
 	}

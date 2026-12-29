@@ -7,7 +7,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=${WORK:-$(cd "$HERE/.." && pwd)/work}; BASE=$WORK/rootfs; R=$WORK/live; ISO=$WORK/iso
 VERSION=${VERSION:-$APP_VERSION}; OUT=${OUT:-$WORK/$APP_ID-$VERSION.iso}
 LABEL=$(echo "$APP_ID" | tr a-z A-Z)_LIVE
-COMP=${COMP:-"-comp xz -Xbcj x86"}
+# zstd unpacks several times faster than xz, so the system boots and the app opens
+# much quicker from a USB stick, for a small increase in size.
+COMP=${COMP:-"-comp zstd -Xcompression-level 19"}
 KVER=$(ls "$BASE/usr/lib/modules" | head -1)
 
 # --- app binary ---------------------------------------------------------
@@ -57,7 +59,9 @@ in_root systemctl enable bench.service bench-ui.service >/dev/null
 in_root systemctl set-default multi-user.target >/dev/null
 for u in apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer fstrim.timer e2scrub_all.timer motd-news.timer \
   systemd-networkd-wait-online.service getty@tty1.service ldconfig.service smartmontools.service \
-  nvmf-autoconnect.service sleep.target suspend.target hibernate.target hybrid-sleep.target; do
+  nvmf-autoconnect.service sleep.target suspend.target hibernate.target hybrid-sleep.target \
+  emergency.service rescue.service debug-shell.service serial-getty@ttyS0.service console-getty.service \
+  autovt@.service ctrl-alt-del.target smartd.service casper-md5check.service; do
   in_root systemctl mask "$u" >/dev/null 2>&1 || true
 done
 # The live-boot scripts set up a desktop and use swap found on internal disks.

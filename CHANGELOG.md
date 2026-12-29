@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.2
+
+- The home screen now draws a desktop PC — monitor, keyboard, mouse, motherboard with its graphics card, power supply and drive bays — when the machine is a desktop, and the laptop drawing when it is a laptop.
+- Desktops now show the motherboard's make and model as the machine's name, since a desktop's own maker and model are often left blank by the maker.
+- Faster start: the system is packed with zstd instead of xz, so it boots and the app opens noticeably quicker from a USB stick.
+- The tool now stays inside its own screen. The start menu no longer lets anyone edit the boot line or open its command console, there is no way to reach a text console or shell, and a failed start restarts instead of opening one. The browser is held to the app's own page, with no developer tools, file access, downloads or printing.
+
 ## 1.4.1
 
 - The graphics test now covers NVIDIA cards too, with Linux's free driver and NVIDIA's own firmware. From the GTX 16 and RTX 20 on they run at full speed. Older ones stay at their low start-up speed, so wrong pictures and bad memory are found but heat is not tested, and the result says so.
