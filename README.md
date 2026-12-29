@@ -79,7 +79,7 @@ Reports go to the `HardwareReports` folder on the same stick or on another one. 
 - Hardware errors that the processor logged and corrected by itself during a test are reported too.
 - NVIDIA cards run on Linux's free driver. From the GTX 16 and RTX 20 on they are tested at full speed. Older ones stay at their start-up speed, so wrong pictures and bad memory are found but heat is not tested, and the result says so.
 - Chips that only show a picture, as in many servers, have no 3D part to test. The app says so instead of passing them.
-- The graphics test has so far run only with software drawing and in an emulator, not on real cards.
+- The graphics test has run on real hardware with version 1.4.2, but not on every kind of card yet.
 - Many AMD processors do not report their temperature limit. The app then shows the temperature and judges only the speed.
 - Some laptops do not report charge cycles, and some newer Intel cameras only work with their Windows driver.
 
