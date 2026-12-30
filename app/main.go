@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -25,19 +26,41 @@ var web embed.FS
 
 var version = "dev"
 
-var invMu sync.Mutex
+var invMu sync.Mutex // guards the two below, and is never held while hardware is read
 var inventory *Inventory
-var invAt time.Time
+var invAt time.Time   // when reading it began
+var readMu sync.Mutex // one reader at a time
 
-func getInventory(fresh bool) Inventory {
+func lastInventory() (*Inventory, time.Time) {
 	invMu.Lock()
 	defer invMu.Unlock()
-	if inventory == nil || fresh || time.Since(invAt) > 60*time.Second {
-		i := readInventory()
-		inventory, invAt = &i, time.Now()
-		runner.keepOnly(i.Disks)
+	return inventory, invAt
+}
+
+// getInventory reads the hardware again when asked to or after a minute. While a
+// drive is being erased it may not answer, so then the last reading stands.
+func getInventory(fresh bool) Inventory {
+	asked := time.Now()
+	last, at := lastInventory()
+	if last != nil && (!fresh && asked.Sub(at) <= time.Minute || runner.erasing()) {
+		return *last
 	}
-	return *inventory
+	if last == nil || fresh {
+		readMu.Lock()
+	} else if !readMu.TryLock() { // someone else is reading already; do not wait for them
+		return *last
+	}
+	defer readMu.Unlock()
+	if last, at = lastInventory(); last != nil && at.After(asked) { // read while this call waited
+		return *last
+	}
+	began := time.Now()
+	i := readInventory()
+	invMu.Lock()
+	inventory, invAt = &i, began
+	invMu.Unlock()
+	runner.keepOnly(i.Disks)
+	return i
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -56,6 +79,8 @@ func replyErr(w http.ResponseWriter, err error) {
 	}
 	reply(w, map[string]bool{"ok": true})
 }
+
+var errErasing = Text{"A drive is being erased. Stop it and wait until it has stopped.", "یک دیسک در حال پاک شدن است. متوقفش کنید و صبر کنید تا بایستد."}
 
 func main() {
 	addr := "127.0.0.1:8080"
@@ -139,7 +164,11 @@ func main() {
 	post("/api/erase/ask", func(w http.ResponseWriter, dec *json.Decoder) {
 		var q struct{ Target string }
 		dec.Decode(&q)
-		key, err := eraseRequests.ask(q.Target, eraseAllowed(), getInventory(true).Disks, bootDisk(), time.Now())
+		if runner.erasing() {
+			replyErr(w, errErasing)
+			return
+		}
+		key, err := eraseRequests.ask(q.Target, eraseAllowed(), readDisks(), bootDisk(), time.Now())
 		if err != nil {
 			replyErr(w, err)
 			return
@@ -156,7 +185,11 @@ func main() {
 			replyErr(w, errLocked)
 			return
 		}
-		d, err := eraseRequests.confirm(q.Key, q.Typed, q.Sure, eraseAllowed(), getInventory(true).Disks, bootDisk(), time.Now())
+		if runner.erasing() {
+			replyErr(w, errErasing)
+			return
+		}
+		d, err := eraseRequests.confirm(q.Key, q.Typed, q.Sure, eraseAllowed(), readDisks(), bootDisk(), time.Now())
 		if err != nil {
 			replyErr(w, err)
 			return
@@ -191,11 +224,26 @@ func main() {
 		reply(w, map[string]string{"path": path, "sum": sum})
 	})
 	post("/api/power", func(w http.ResponseWriter, dec *json.Decoder) {
-		var q struct{ Action string }
+		var q struct {
+			Action string
+			Force  bool // cut the power although an erase is stuck
+		}
 		dec.Decode(&q)
 		arg := map[string]string{"off": "poweroff", "reboot": "reboot", "firmware": "reboot"}[q.Action]
-		if runner.erasing() {
-			replyErr(w, Text{"A drive is being erased. Stop that first.", "یک دیسک در حال پاک شدن است. اول آن را متوقف کنید."})
+		if on, stuck := runner.eraseState(); on {
+			cmd, known := map[string]int{"off": syscall.LINUX_REBOOT_CMD_POWER_OFF, "reboot": syscall.LINUX_REBOOT_CMD_RESTART}[q.Action]
+			if !q.Force || !stuck || !known {
+				replyErr(w, errErasing)
+				return
+			}
+			replyErr(w, nil)
+			if fixture == "" {
+				// An orderly shutdown would wait for the drive. Saved reports are already on the stick.
+				go func() {
+					time.Sleep(300 * time.Millisecond) // for the answer to go out
+					log.Print("switching off during an erase: ", syscall.Reboot(cmd))
+				}()
+			}
 			return
 		}
 		if arg == "" || fixture != "" {

@@ -19,7 +19,7 @@ button.primary:hover:not(:disabled){background:var(--mat2)}
 .icon circle{stroke:var(--idle);stroke-width:1.5}.icon path{stroke:#fff}
 .icon.ok circle{fill:var(--ok);stroke:none}.icon.watch circle{fill:var(--watch);stroke:none}.icon.bad circle{fill:var(--bad);stroke:none}
 .icon.queued circle{stroke-dasharray:3 3}
-.icon .spin{stroke:var(--mat);stroke-width:2.5;transform-origin:50% 50%;animation:spin 1.1s linear infinite}
+.icon .spin{stroke:var(--mat);stroke-width:2.5;transform-origin:50% 50%;animation:spin 1.2s steps(8) infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 
 .rail{background:var(--paper);display:flex;flex-direction:column;min-height:0;padding:.9rem .75rem .7rem}
@@ -37,7 +37,7 @@ button.primary:hover:not(:disabled){background:var(--mat2)}
 .power>button{padding:.3rem;border:0;background:none;display:grid}
 .power>button svg{width:1.35rem;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round}
 .menu{position:absolute;bottom:2.4rem;inset-inline-end:0;display:grid;background:#fff;border-radius:.6rem;box-shadow:0 .5rem 2rem #0F243840;padding:.35rem;width:11rem;z-index:5}
-.menu button{border:0;text-align:start}.menu button:hover{background:#E3ECF4}
+.menu p{padding:.3rem .6rem;line-height:1.6}.menu button{border:0;text-align:start}.menu button:hover{background:#E3ECF4}
 
 .stage{position:relative;overflow:hidden;color:#fff;
  background:linear-gradient(var(--mat2) 1px,transparent 1px) 0 0/100% 3rem,linear-gradient(90deg,var(--mat2) 1px,transparent 1px) 0 0/3rem 100%,var(--mat);
@@ -45,14 +45,16 @@ button.primary:hover:not(:disabled){background:var(--mat2)}
 .verdict{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .8rem}
 .verdict h1{font-size:2.1rem;font-weight:800;line-height:1.4;flex-basis:100%}
 .verdict p{flex-basis:100%;color:#CFE0F0;margin-top:-.5rem}
+.verdict .note{margin-top:0}
 .verdict .go{background:var(--yellow);border-color:var(--yellow);color:var(--ink);font-weight:750;font-size:1.1rem;padding:.55rem 1.6rem}
 .verdict .go:hover{background:#FFE277;border-color:#FFE277}
 .verdict .ghost{background:var(--mat);border-color:#7FA3C7;color:#fff}.verdict .ghost:hover{border-color:#fff}
 .verdict .meter{flex:0 1 24rem;background:var(--mat3)}.verdict .meter i{background:var(--yellow)}
-.meter{height:.6rem;border-radius:.3rem;background:#DCE6EF;overflow:hidden}.meter i{display:block;height:100%;background:var(--mat);transition:width .8s linear}
+.meter{height:.6rem;border-radius:.3rem;background:#DCE6EF;overflow:hidden}.meter i{display:block;height:100%;background:var(--mat);transition:width .8s steps(4)}
 .machine{width:100%;height:100%;min-height:0;display:block}
 .part{cursor:pointer}.part:hover .top{filter:brightness(1.12)}
-.part.running{animation:pulse 1.2s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.55}}
+/* No graphics card draws this, so what runs all the time moves in steps: smooth motion redraws the whole picture 60 times a second. */
+.part.running{animation:pulse 2s step-end infinite}@keyframes pulse{50%{opacity:.6}}
 .guides line{stroke:#9DBAD6;stroke-dasharray:2 6;opacity:.6}
 .layer{animation:lift .9s cubic-bezier(.2,.8,.2,1) both}
 .l1{--from:122px}.l2{--from:244px}.l3{--from:366px}.l0{animation:none}

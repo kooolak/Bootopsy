@@ -251,7 +251,10 @@ func eraseDisk(ctx context.Context, j *Job) {
 			return
 		}
 	}
-	j.set(func() { delete(j.Metrics, "countdown") })
+	j.set(func() {
+		delete(j.Metrics, "countdown")
+		j.Phase = Text{"Nothing is erased yet. Looking at the drive", "هنوز چیزی پاک نشده. در حال بررسی دیسک"}
+	})
 	if len(readBatteries()) > 0 && !acOnline() {
 		fail(Text{"Nothing was erased. Connect the charger first, so that the machine cannot turn off part way.", "چیزی پاک نشد. اول شارژر را وصل کنید تا دستگاه وسط کار خاموش نشود."})
 		return
@@ -265,7 +268,10 @@ func eraseDisk(ctx context.Context, j *Job) {
 	if ctx.Err() != nil {
 		return
 	}
-	old := fingerprints(f, d.Bytes)
+	old := fingerprints(ctx, f, d.Bytes)
+	if ctx.Err() != nil {
+		return
+	}
 
 	// From here on data is lost.
 	begin := time.Now()
@@ -279,29 +285,36 @@ func eraseDisk(ctx context.Context, j *Job) {
 	}
 	if d.Kind == "nvme" && canFormat(d.Name) {
 		j.set(func() {
-			j.noStop = true
 			j.Progress, j.Phase = 0.05, Text{"The drive is erasing itself. This cannot be stopped", "دیسک در حال پاک کردن خودش است و نمی‌شود متوقفش کرد"}
 		})
+		j.hold(true)
 		f.Close()
 		fctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 		c := exec.CommandContext(fctx, "nvme", "format", "/dev/"+d.Name, "--ses=1", "--force", "--timeout=14000000")
 		ferr := c.Run()
 		cancel()
 		settle()
-		if f, err = openForErase(d); err != nil {
+		f, err = openForErase(d)
+		j.hold(false)
+		if err != nil {
 			j.set(func() {
-				j.noStop = false
 				j.Verdict = Verdict{"bad", []Text{{"The drive did not come back after erasing itself. Restart the machine and erase it again.", "دیسک بعد از پاک کردن خودش برنگشت. دستگاه را ری‌استارت کنید و دوباره پاکش کنید."}}}
 			})
 			return
 		}
-		j.set(func() { j.noStop = false })
 		if ferr == nil && old.gone(f) {
 			b := wiper{f: f, size: d.Bytes, full: j.Mode == "full", say: say}
 			b.verify(ctx, 0.2) // it must be empty now; anything else is overwritten
 			if ctx.Err() == nil && b.wrong == 0 {
 				j.set(func() { j.Metrics["method"] = "format"; delete(j.Metrics, "etaSec") })
 				finishErase(j, f, d, begin, 0, b.checked, 0)
+				return
+			}
+			if ctx.Err() != nil {
+				j.set(func() {
+					delete(j.Metrics, "etaSec")
+					j.Verdict = Verdict{"watch", []Text{{"The drive erased itself, but you stopped before the result was checked. Erase it again to be sure.", "دیسک خودش را پاک کرد، ولی پیش از بررسی نتیجه متوقفش کردید. برای اطمینان دوباره پاکش کنید."}}}
+				})
 				return
 			}
 		}
@@ -389,7 +402,7 @@ type marks map[int64][]byte
 
 const piece = 4096
 
-func fingerprints(f io.ReaderAt, size int64) marks {
+func fingerprints(ctx context.Context, f io.ReaderAt, size int64) marks {
 	m := marks{}
 	b := aligned(piece)
 	at := []int64{0, piece, size/piece*piece - piece}
@@ -397,6 +410,9 @@ func fingerprints(f io.ReaderAt, size int64) marks {
 		at = append(at, mrand.Int63n(size/piece)*piece)
 	}
 	for _, o := range at {
+		if ctx.Err() != nil {
+			break
+		}
 		if _, err := f.ReadAt(b, o); err == nil && len(bytes.TrimLeft(b, string(b[:1]))) > 0 { // empty pieces prove nothing
 			m[o] = append([]byte{}, b...)
 		}
@@ -457,7 +473,7 @@ func (w *wiper) run(ctx context.Context) {
 		w.content(part, at)
 		if _, err := w.f.WriteAt(part, at); err != nil {
 			w.bad[at] = true
-			w.small(part, at)
+			w.small(ctx, part, at)
 			if w.unwritten > 1<<30 || errors.Is(err, syscall.ENODEV) || errors.Is(err, syscall.ENXIO) {
 				w.unwritten += w.size - at - int64(len(part)) // hopeless: the rest counts as not erased
 				return
@@ -472,16 +488,20 @@ func (w *wiper) run(ctx context.Context) {
 			w.say(p*share, Text{"Overwriting the whole drive", "بازنویسی کل دیسک"}, eta)
 		}
 	}
+	if ctx.Err() != nil {
+		return
+	}
 	if w.f.Sync() != nil {
 		w.unwritten = max(w.unwritten, 512)
 	}
 	w.verify(ctx, share)
 }
 
-// small retries a failed piece in small steps, to erase all that can be.
-func (w *wiper) small(part []byte, at int64) {
+// small retries a failed piece in small steps, to erase all that can be. Each
+// step can take a failing drive minutes, so a stop is obeyed in between.
+func (w *wiper) small(ctx context.Context, part []byte, at int64) {
 	const step = 64 << 10
-	for o := 0; o < len(part); o += step {
+	for o := 0; o < len(part) && ctx.Err() == nil; o += step {
 		s := part[o:min(o+step, len(part))]
 		if _, err := w.f.WriteAt(s, at+int64(o)); err != nil {
 			w.unwritten += int64(len(s))

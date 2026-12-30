@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.3
+
+- Stopping an erase now always shows. The stop button says when it is still stopping, and when an NVMe drive is erasing itself and cannot be stopped. A stop is no longer lost, and on a failing drive it no longer waits for every retry.
+- An erase that does not end no longer keeps the machine from being switched off: after a while, and a warning, the power menu can shut it down or restart it all the same.
+- The app stays quick during an erase. The busy drive is not asked for its temperature or health, and slow hardware reads no longer hold up the rest.
+- Choosing a drive to erase reads the drives again and not the whole machine.
+- The moving parts of the home screen use far less of the processor during tests.
+
 ## 1.4.2
 
 - The home screen now draws a desktop PC — monitor, keyboard, mouse, motherboard with its graphics card, power supply and drive bays — when the machine is a desktop, and the laptop drawing when it is a laptop.

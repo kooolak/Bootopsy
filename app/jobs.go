@@ -20,8 +20,12 @@ type Job struct {
 	mu       sync.Mutex
 	serial   string         // of the drive that was tested
 	disk     Disk           // the drive to erase, as the person chose it
-	noStop   bool           // while a drive erases itself
-	Failed   bool           `json:"-"` // it could not run at all
+	stopAt   time.Time      // when the person first asked to stop it
+	heldAt   time.Time      // when NoStop was set
+	NoStop   bool           `json:"noStop"`   // while a drive erases itself
+	Stopping bool           `json:"stopping"` // asked to stop, but not there yet
+	Stuck    bool           `json:"stuck"`    // so long that the power may be cut; only set in a snapshot
+	Failed   bool           `json:"-"`        // it could not run at all
 	Kind     string         `json:"kind"`
 	Target   string         `json:"target"`
 	Mode     string         `json:"mode"`  // quick, full
@@ -45,11 +49,31 @@ func (j *Job) phase(progress float64, en, fa string) {
 	j.set(func() { j.Progress, j.Phase = math.Min(progress, 1), Text{en, fa} })
 }
 
+// hold marks the time in which a drive erases itself and cannot be stopped.
+func (j *Job) hold(on bool) {
+	j.set(func() { j.NoStop, j.heldAt = on, time.Now() })
+}
+
+const stopPatience = 10 * time.Second // for one write to end after a stop
+const holdPatience = 2 * time.Minute  // for a drive that erases itself
+
+// stuck says whether an erase takes so long to end that the person may switch
+// the machine off all the same. j.mu held.
+func (j *Job) stuck(now time.Time) bool {
+	switch {
+	case j.Kind != "erase" || j.State != "running":
+		return false
+	case j.NoStop:
+		return now.Sub(j.heldAt) >= holdPatience
+	}
+	return j.Stopping && now.Sub(j.stopAt) >= stopPatience
+}
+
 func (j *Job) snapshot() *Job {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	c := &Job{Kind: j.Kind, Target: j.Target, Mode: j.Mode, State: j.State, Progress: j.Progress, Phase: j.Phase,
-		Started: j.Started, Seconds: j.Seconds, Metrics: map[string]any{}}
+		Started: j.Started, Seconds: j.Seconds, Metrics: map[string]any{}, NoStop: j.NoStop, Stopping: j.Stopping, Stuck: j.stuck(time.Now())}
 	c.Verdict = Verdict{j.Verdict.Level, append([]Text{}, j.Verdict.Reasons...)}
 	for k, v := range j.Metrics {
 		c.Metrics[k] = v
@@ -92,9 +116,18 @@ func (r *Runner) erase(d Disk, mode string) bool {
 
 // erasing says whether a drive is being erased, countdown included.
 func (r *Runner) erasing() bool {
+	on, _ := r.eraseState()
+	return on
+}
+
+// eraseState also says whether that erase is stuck.
+func (r *Runner) eraseState() (on, stuck bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.current != nil && r.current.Kind == "erase"
+	if c := r.current; c != nil && c.Kind == "erase" {
+		c.set(func() { on, stuck = c.State == "running", c.stuck(time.Now()) })
+	}
+	return on, stuck
 }
 
 func (r *Runner) put(j *Job) { // r.mu held
@@ -142,7 +175,7 @@ func (r *Runner) next() { // r.mu held
 			j.Seconds = time.Since(j.Started).Seconds()
 			switch {
 			case ctx.Err() != nil:
-				j.State, j.Phase = "stopped", Text{"Stopped", "متوقف شد"}
+				j.State, j.Phase, j.Stopping = "stopped", Text{"Stopped", "متوقف شد"}, false
 				// Errors found before the stop still count.
 				if j.Verdict.Level != "bad" && j.Kind != "erase" {
 					j.Verdict = Verdict{"unknown", []Text{{"The test was stopped before it finished.", "تست پیش از پایان متوقف شد."}}}
@@ -180,7 +213,8 @@ func (r *Runner) keepOnly(disks []Disk) {
 	}
 }
 
-// stop cancels one job, or everything when key is empty.
+// stop cancels one job, or everything when key is empty. A drive that erases
+// itself goes on, but the wish is kept: nothing more is written after that.
 func (r *Runner) stop(key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -194,10 +228,12 @@ func (r *Runner) stop(key string) {
 	}
 	r.queue = keep
 	if c := r.current; c != nil && (key == "" || c.key() == key) {
-		busy := false
-		if c.set(func() { busy = c.noStop }); !busy {
-			c.cancel()
-		}
+		c.set(func() {
+			if !c.Stopping && c.State == "running" {
+				c.Stopping, c.stopAt = true, time.Now()
+			}
+		})
+		c.cancel()
 	}
 }
 

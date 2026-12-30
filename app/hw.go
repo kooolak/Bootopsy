@@ -659,8 +659,12 @@ func cpuTimes() (idle, total float64) {
 
 func readTemps() (cpu float64, all []Temp, fans []int64) {
 	all, fans = []Temp{}, []int64{}
+	erasing := runner.erasing()
 	for _, h := range glob("/sys/class/hwmon/hwmon*") {
 		name := readStr(h + "/name")
+		if erasing && (name == "nvme" || name == "drivetemp") {
+			continue // the drive itself is asked, and may not answer until it is done
+		}
 		for _, f := range glob(h + "/temp*_input") {
 			v, ok := readInt(f)
 			c := float64(v) / 1000

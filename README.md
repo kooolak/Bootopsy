@@ -85,7 +85,7 @@ Reports go to the `HardwareReports` folder on the same stick or on another one. 
 - Many AMD processors do not report their temperature limit. The app then shows the temperature and judges only the speed.
 - Some laptops do not report charge cycles, and some newer Intel cameras only work with their Windows driver.
 
-Version 1.0 has run on a real Lenovo IdeaPad 3 15ITL6, and version 1.4.2 has been tested on real hardware too. The versions in between were tested in an emulator with UEFI and Secure Boot. If something is wrong on your machine, [open an issue](../../issues/new/choose) with the model and a photo of the screen.
+Version 1.0 has run on a real Lenovo IdeaPad 3 15ITL6, and version 1.4.2 has been tested on real hardware too. Version 1.4.3 changes how an erase is stopped and has not been tried on real hardware yet. The versions in between were tested in an emulator with UEFI and Secure Boot. If something is wrong on your machine, [open an issue](../../issues/new/choose) with the model and a photo of the screen.
 
 ## Build it
 
@@ -93,7 +93,7 @@ On Ubuntu 24.04 with Go 1.25 or newer, Node.js 20 or newer, and about 15 GB free
 
 ```sh
 sudo apt install debootstrap squashfs-tools xorriso mtools dosfstools grub-common grub-pc-bin grub-efi-amd64-bin rsync binutils unzip curl
-sudo ./build.sh        # writes work/bootopsy-1.4.2.iso
+sudo ./build.sh        # writes work/bootopsy-1.4.3.iso
 ```
 
 To work on the app without the hardware, run it against a made-up laptop and open <http://127.0.0.1:8080>:

@@ -10,6 +10,9 @@ import (
 )
 
 func TestEraseLocks(t *testing.T) {
+	// The drives below are made up. The machine that runs the test may have a real, mounted nvme0n1.
+	defer func(f string) { fixture = f }(fixture)
+	fixture = t.TempDir()
 	disk := Disk{Name: "nvme0n1", Kind: "nvme", Model: "M", Serial: "s4em-nx0r", Bytes: 512e9}
 	other := Disk{Name: "sda", Kind: "hdd", Model: "H", Serial: "WD12345678", Bytes: 1e12}
 	stick := Disk{Name: "sdb", Kind: "usb", Serial: "USB12345", Bytes: 32e9, Boot: true}
@@ -114,7 +117,7 @@ func TestWiper(t *testing.T) {
 	}{{name: "hard drive"}, {name: "flash", flash: true}, {name: "bad place", from: 9 << 20, to: 9<<20 + 512, unwritten: 64 << 10}, {name: "drive that lies", flash: true, lies: true, from: 0, to: 20 << 20}} {
 		f, _ := os.Create(t.TempDir() + "/d")
 		f.Write(secret)
-		old := fingerprints(f, size)
+		old := fingerprints(context.Background(), f, size)
 		if len(old) < 1000 || old.gone(f) {
 			t.Fatal("old data not recognized")
 		}
@@ -145,6 +148,61 @@ func TestStartedEraseThatStopsIsNotClean(t *testing.T) {
 	if w.run(ctx); w.checked != 0 {
 		t.Error("went on after the stop")
 	}
+}
+
+// failingDrive counts the writes it refuses, and stops the erase at the first one.
+type failingDrive struct {
+	*os.File
+	writes int
+	stop   func()
+}
+
+func (d *failingDrive) WriteAt([]byte, int64) (int, error) {
+	d.writes++
+	d.stop()
+	return 0, errors.New("I/O error")
+}
+
+func TestStopEndsTheRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f, err := os.Create(t.TempDir() + "/d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d := &failingDrive{File: f, stop: cancel}
+	w := wiper{f: d, size: 8 << 20, say: func(float64, Text, int) {}}
+	if w.run(ctx); d.writes != 1 || w.checked != 0 {
+		t.Errorf("after the stop: %d writes, %d bytes checked", d.writes, w.checked)
+	}
+}
+
+func TestStopIsKeptAndPowerComesBack(t *testing.T) {
+	cancelled := false
+	j := &Job{Kind: "erase", Target: "nvme0n1", State: "running", cancel: func() { cancelled = true }}
+	r := &Runner{jobs: map[string]*Job{}, current: j}
+	r.jobs[j.key()] = j
+	state := func(why string, on, stuck bool) {
+		t.Helper()
+		if a, b := r.eraseState(); a != on || b != stuck || j.snapshot().Stuck != stuck {
+			t.Errorf("%s: erasing %v, stuck %v", why, a, b)
+		}
+	}
+	state("running", true, false)
+	j.hold(true)
+	r.stop("erase:nvme0n1")
+	if !cancelled || !j.snapshot().Stopping {
+		t.Error("a stop was lost while the drive erased itself")
+	}
+	j.stopAt = time.Now().Add(-stopPatience)
+	state("the drive erases itself", true, false)
+	j.heldAt = time.Now().Add(-holdPatience)
+	state("the drive erases itself for too long", true, true)
+	j.hold(false)
+	state("a stop that takes too long", true, true)
+	j.State = "stopped"
+	state("stopped", false, false)
 }
 
 func TestJudgeGPU(t *testing.T) {

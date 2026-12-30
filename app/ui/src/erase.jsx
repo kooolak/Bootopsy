@@ -7,6 +7,12 @@ import { Section } from './ui.jsx';
 export const Lock = () => <svg class="icon lock" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="1.5" /><path d="M6.7 9V6.3a3.3 3.3 0 0 1 6.6 0V9" /></svg>;
 export const METHODS = { format: TT("The drive's own erase command (NVMe Format)", 'دستور پاک‌سازی خود دیسک (NVMe Format)'), zeros: TT('Overwritten once with zeros', 'یک بار بازنویسی با صفر'), random: TT('Overwritten once with random data, then freed (TRIM)', 'یک بار بازنویسی با داده تصادفی و بعد آزادسازی (TRIM)') };
 
+// The stop button of a running erase. It says so when stopping takes time or is not possible.
+export const StopErase = ({ j, ...rest }) => <button {...rest} disabled={j.noStop || j.stopping} onClick={() => stop('erase:' + j.target)}>{j.noStop ? T('Cannot be stopped now', 'الان قابل توقف نیست') : j.stopping ? T('Stopping', 'در حال توقف') : T('Stop', 'توقف')}</button>;
+export const eraseNote = j => j.stuck ? T('This is taking unusually long. You can wait, or switch the machine off from the power menu.', 'این کار بیش از حد معمول طول کشیده. می‌توانید صبر کنید یا دستگاه را از منوی خاموشی خاموش کنید.')
+  : j.noStop ? T('The drive is running its own erase command, which cannot be interrupted. It usually ends within a few minutes.', 'دیسک دستور پاک‌سازی خودش را اجرا می‌کند و وسط کار نمی‌شود قطعش کرد. معمولاً ظرف چند دقیقه تمام می‌شود.')
+  : j.stopping ? T('Waiting for the drive to finish its last write. A failing drive can take a while.', 'منتظر تمام شدن آخرین نوشتن دیسک. اگر دیسک خراب باشد ممکن است طول بکشد.') : '';
+
 const HOLD = 3000, READ = 6;
 // Must be held down, so that a stray click or key press does nothing.
 function Hold({ disabled, onDone, children }) {
@@ -55,8 +61,9 @@ export function ErasePage() {
     {run && <Section title={run.metrics.countdown ? T('Nothing is erased yet', 'هنوز چیزی پاک نشده') : T('Erasing', 'در حال پاک‌سازی')}>
       <p class="drive"><b>{L(run.metrics.model)}</b><span>{T('Serial', 'سریال')} {L(run.metrics.serial || '?')}</span></p>
       {run.metrics.countdown ? <><p class="count" role="timer">{L(run.metrics.countdown)}</p><button class="go" onClick={() => stop('erase:' + run.target)}>{T('Cancel now, nothing is lost', 'همین حالا لغو کن، چیزی از دست نمی‌رود')}</button></>
-        : <div class="jobbar"><div class="meter"><i style={{ width: run.progress * 100 + '%' }} /></div><p><b>{tx(run.phase)}</b><span>{L(Math.round(run.progress * 100) + '%')}</span><span>{clock(run.seconds)}</span>{run.metrics.etaSec > 0 && <span>{T(<>about {clock(run.metrics.etaSec)} left</>, <>حدود {clock(run.metrics.etaSec)} مانده</>)}</span>}</p><button onClick={() => stop('erase:' + run.target)}>{T('Stop', 'توقف')}</button></div>}
-      {!run.metrics.countdown && <p class="muted">{T('Keep the machine plugged in and switched on.', 'دستگاه را روشن و وصل به برق نگه دارید.')}</p>}
+        : <div class="jobbar"><div class="meter"><i style={{ width: run.progress * 100 + '%' }} /></div><p><b>{tx(run.phase)}</b><span>{L(Math.round(run.progress * 100) + '%')}</span><span>{clock(run.seconds)}</span>{run.metrics.etaSec > 0 && <span>{T(<>about {clock(run.metrics.etaSec)} left</>, <>حدود {clock(run.metrics.etaSec)} مانده</>)}</span>}</p><StopErase j={run} /></div>}
+      {!run.metrics.countdown && eraseNote(run) && <p class={run.stuck ? 'warn' : ''} role="status">{eraseNote(run)}</p>}
+      {!run.metrics.countdown && !run.stuck && <p class="muted">{T('Keep the machine plugged in and switched on.', 'دستگاه را روشن و وصل به برق نگه دارید.')}</p>}
     </Section>}
     {err && <p class="warn" role="alert">{err}</p>}
     {!run && !e.drives.length && <Section title={T('No internal drive was found', 'دیسک داخلی پیدا نشد')}><p>{T('USB drives and the stick itself are never listed here.', 'دیسک‌های USB و خود این فلش هیچ‌وقت اینجا نمی‌آیند.')}</p></Section>}

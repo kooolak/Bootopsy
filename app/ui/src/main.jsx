@@ -7,7 +7,7 @@ import { Icon, Logo } from './ui.jsx';
 import { Machine } from './machine.jsx';
 import { BatteryPage, CpuPage, RamPage, DiskPage, ReportPage } from './pages.jsx';
 import { GpuPage } from './gpu.jsx';
-import { ErasePage, Lock } from './erase.jsx';
+import { ErasePage, Lock, StopErase, eraseNote } from './erase.jsx';
 import { DisplayTest, KeyboardTest, PointerTest, SoundTest, MicTest, CameraTest, NetworkTest, PortsTest } from './tests.jsx';
 import './style.css';
 
@@ -25,10 +25,14 @@ function Rail() {
   </aside>;
 }
 function Power() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (!open) return; const f = e => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest('.power')) setOpen(false); }; addEventListener('click', f); addEventListener('keydown', f); return () => { removeEventListener('click', f); removeEventListener('keydown', f); }; }, [open]);
-  const [err, setErr] = useState(''), act = action => () => { setErr(''); api('power', { action }).catch(e => setErr(e.message)); };
-  return <div class="power">{open && <div class="menu">{err && <p class="warn">{err}</p>}<button onClick={act('off')}>{T('Shut down', 'خاموش کردن')}</button><button onClick={act('reboot')}>{T('Restart', 'ری‌استارت')}</button>{inv.value.system.uefi && <button onClick={act('firmware')}>{T(<>Open {L('BIOS')} setup</>, <>ورود به {L('BIOS')}</>)}</button>}</div>}
+  const [open, setOpen] = useState(false), [cut, setCut] = useState(''), [err, setErr] = useState('');
+  // A clicked button that is gone by now was part of the menu.
+  useEffect(() => { setCut(''); setErr(''); if (!open) return; const f = e => { if (e.type === 'keydown' ? e.key === 'Escape' : e.target.isConnected && !e.target.closest('.power')) setOpen(false); }; addEventListener('click', f); addEventListener('keydown', f); return () => { removeEventListener('click', f); removeEventListener('keydown', f); }; }, [open]);
+  // An erase that does not end must not hold the machine: after a warning the power can be cut.
+  const stuck = activeJob.value?.kind === 'erase' && activeJob.value.stuck;
+  const send = (action, force) => { setErr(''); api('power', { action, force }).catch(e => setErr(e.message)); };
+  const act = action => () => { setErr(''); stuck ? setCut(action) : send(action, false); };
+  return <div class="power">{open && <div class="menu">{err && <p class="warn" role="alert">{err}</p>}{stuck && cut ? <><p class="warn" role="alert">{T('The erase has not ended. Old data can still be on the drive, and it has to be erased again.', 'پاک‌سازی تمام نشده. ممکن است داده قدیمی هنوز روی دیسک باشد و باید دوباره پاک شود.')}</p><button onClick={() => send(cut, true)}>{cut === 'off' ? T('Shut down anyway', 'با این حال خاموش شود') : T('Restart anyway', 'با این حال ری‌استارت شود')}</button><button onClick={() => setCut('')}>{T('Go back', 'برگشت')}</button></> : <><button onClick={act('off')}>{T('Shut down', 'خاموش کردن')}</button><button onClick={act('reboot')}>{T('Restart', 'ری‌استارت')}</button></>}{!stuck && inv.value.system.uefi && <button onClick={act('firmware')}>{T(<>Open {L('BIOS')} setup</>, <>ورود به {L('BIOS')}</>)}</button>}</div>}
     <button aria-expanded={open} aria-label={T('Shut down or restart', 'خاموش یا ری‌استارت')} onClick={() => setOpen(!open)}><svg viewBox="0 0 20 20"><path d="M10 2.5v7M5.6 5.2a6.5 6.5 0 1 0 8.8 0" /></svg></button></div>;
 }
 
@@ -40,7 +44,7 @@ function Home() {
   return <main class="stage">
     <div class={'verdict ' + o.level}>
       <h1>{j?.kind === 'erase' ? T('Erasing a drive', 'در حال پاک‌سازی دیسک') : j ? T(`Testing ${{ cpu: 'the processor', ram: 'memory', gpu: 'the graphics chip', disk: 'storage', smart: 'storage', battery: 'the battery' }[j.kind]}`, `در حال تست ${{ cpu: 'پردازنده', ram: 'رم', gpu: 'گرافیک', disk: 'دیسک', smart: 'دیسک', battery: 'باتری' }[j.kind]}`) : o.title}</h1>
-      {j ? <><p>{tx(j.phase)}{waiting ? T(`. ${waiting} more waiting`, `، ${L(waiting)} تست دیگر در صف`) : ''}</p><div class="meter"><i style={{ width: j.progress * 100 + '%' }} /></div><button class="ghost" onClick={() => stop()}>{j.kind === 'erase' ? T('Stop', 'توقف') : T('Stop all tests', 'توقف همه تست‌ها')}</button></>
+      {j ? <><p>{tx(j.phase)}{waiting ? T(`. ${waiting} more waiting`, `، ${L(waiting)} تست دیگر در صف`) : ''}</p><div class="meter"><i style={{ width: j.progress * 100 + '%' }} /></div>{j.kind !== 'erase' ? <button class="ghost" onClick={() => stop()}>{T('Stop all tests', 'توقف همه تست‌ها')}</button> : <><StopErase j={j} class="ghost" />{eraseNote(j) && <p class="note" role="status">{eraseNote(j)}</p>}</>}</>
         : <>{o.text && <p>{o.text}</p>}
           {!autoDone ? <><button class="go" onClick={() => startAll('quick')}>{T('Start automatic tests', 'شروع تست خودکار')}</button><button class="ghost" onClick={() => startAll('full')}>{T('Full test (takes longer)', 'تست کامل و طولانی')}</button></>
             : hands.length ? <><button class="go" onClick={guide}>{T('Start hands-on tests', 'شروع تست‌های دستی')}</button><button class="ghost" onClick={() => go('report')}>{T('View report', 'دیدن گزارش')}</button></>
